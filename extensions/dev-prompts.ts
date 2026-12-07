@@ -8,13 +8,14 @@
  *   2. 复用 pre-check 的意图确认循环：代理先复述目标与问题，用户确认后才继续
  *   3. 提示词补充 AI 的身份与职责、未说明时的默认收尾验收标准
  *      —— 任务目标来自第 2 步已确认的意图，不在这里重新解释需求
- *   4. 投递给当前代理执行
+ *   4. 读取 task-report-generator 技能，要求按统一格式输出最终交付报告
+ *   5. 投递给当前代理执行
  *
  * 追问完善（/grill）与 PRD（/prd）是独立命令，不由这里触发。
  */
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { confirmIntent } from "./pre-check";
+import { confirmIntent, readBundledSkill } from "./pre-check";
 import { detectProjectDefaults, defaultAcceptanceItems, type ProjectDefaults } from "./session-utils";
 import { uiTaskArg } from "./ui-helpers";
 
@@ -100,6 +101,11 @@ function buildDevPrompt(
 		"## 验收标准",
 		"以下为默认收尾验收基线；任务描述中另有明确验收标准时，以任务描述为准。",
 		...acceptance.map((item) => `- ${item}`),
+		"",
+		"## 最终报告格式（task-report-generator 技能）",
+		readBundledSkill("task-report-generator"),
+		"",
+		"任务完成并验证后，严格按上述技能输出最终交付报告。",
 	].join("\n");
 }
 

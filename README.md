@@ -41,6 +41,8 @@ pi-package/
 │   │   └── SKILL.md
 │   ├── prompt-check/                  # 只读需求理解与确认
 │   │   └── SKILL.md
+│   ├── task-report-generator/         # 任务交付报告格式
+│   │   └── SKILL.md
 │   ├── karpathy-guidelines/
 │   │   └── SKILL.md                 # Karpathy 编码准则（避免 LLM 常见错误）
 │   ├── review-html/
@@ -124,13 +126,13 @@ pi-package/
 
 ### 流程
 
-1. **组合提示词** — `用户原始 prompt` + 每轮从包内读取的 `skills/prompt-check/SKILL.md`；文件缺失或无法读取时停止，不会进入执行
+1. **组合提示词** — 复述阶段拼 `用户原始 prompt` + 每轮从包内读取的 `skills/prompt-check/SKILL.md`；用户确认后的执行提示词再拼上 `skills/task-report-generator/SKILL.md`。任一文件缺失或无法读取时停止，不会进入执行
 2. **先探索再复述** — 复述前要求用 read / grep / glob 等只读工具确认真实代码（入口文件、现有实现、相关测试、项目约定）；不臆测路径、接口签名与既有行为，未发现的概念要说明检索范围，且不做与需求无关的全库通读
 3. **只分析不执行** — 提示词把本轮任务意图限定为意图理解：禁止修改/创建/删除文件，禁止运行有副作用的命令（安装、构建、测试、git 写操作），禁止调用写入类工具（write、edit、bash 写操作），禁止输出代码/补丁/实施计划/解决方案
 4. **不确定项当场提问** — 使用默认可用的 `dev_ask` 工具（`exposure: model-only`），模型把「会影响实现方向、又无法从代码或需求推出」的关键不确定项做成「题目 + 2-4 个选项」一次性问完（题数不限）；每题都带说明，并白送一个「✎ 自己输入…」可自由作答，后续题目可选「← 返回上一步」重答，Esc 放弃（未作答的问题仍是开放问题，不代表同意推荐项）。从代码里查得到的自己查，不拿琐事打扰你
    选项详情只展示当前高亮项的说明和可选 `preview`，说明自动换行；宽界面左右分栏，窄界面上下排列。`preview` 支持 Markdown，ASCII 结构图、代码和配置可用代码块保留缩进与对齐。详情过长时用 PgUp/PgDn 翻页阅读。
 
-5. **输出复述** — 代理按技能格式给出已核实的项目现状、重新复述的需求、目标与验收、不确定之处及一句话概括；确认由命令界面负责
+5. **输出复述** — 代理按技能格式给出已核实的现状（相关文件）、重新复述的需求、目标与验收、不确定之处及一句话概括；技能第 6 步的确认由命令界面代管
 6. **用户确认**
 
    | 选择 | 行为 |
@@ -144,6 +146,10 @@ pi-package/
 
 7. **开始工作** — 已确认的意图复述（含补充）作为权威前提一并发给代理，与其理解冲突时以该复述为准
 
+### 最终报告
+
+执行提示词附带每轮读取的 `skills/task-report-generator/SKILL.md`，要求代理完成并验证后按「结果与验证 / 前后行为对比 / 自我 Review」输出报告；未实测的环节必须标为预期。复述阶段不读取该技能。
+
 ### 补全优先排序
 
 输入 `/dev` 时，补全列表把 `/dev-pre-check` 排在 `/dev-feat` 等命令前面。
@@ -154,7 +160,7 @@ pi-package/
 
 `/dev-pre-check` 只做「执行前对齐意图」这一件事，可独立用于任意任务。
 
-`/dev-feat` 等 dev 命令内部复用 `confirmIntent`，每轮读取包内的 `prompt-check` 技能作为意图识别指导：发送提示词前先让你确认意图，但提示词组装、默认验收标准填充由它们自己完成，不依赖 `/dev-pre-check` 命令本身。
+`/dev-feat` 等 dev 命令内部复用 `confirmIntent`，每轮读取包内的 `prompt-check` 技能作为意图识别指导：发送提示词前先让你确认意图，但提示词组装、默认验收标准填充由它们自己完成，不依赖 `/dev-pre-check` 命令本身。用户确认后的执行提示词同样附带 `task-report-generator` 技能，交付格式与 `/dev-pre-check` 保持一致。
 
 ## Dev 命令
 
@@ -310,6 +316,7 @@ PRD 模板包含：Problem Statement、Solution、User Stories、Implementation 
 | Skill | 来源 | 说明 |
 |---|---|---|
 | **prompt-check** | 自制 | 只读探索需求、形成验收口径并确认；dev 命令也使用该技能 |
+| **task-report-generator** | 自制 | 结束开发/排错/操作任务时输出标准化交付报告：结果与验证、前后对比、自我 Review |
 | **project-audit-review** | 自制 | 全面审查项目，验证问题并逐项提交 Issue |
 | **karpathy-guidelines** | [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | 基于 Andrej Karpathy 对 LLM 编码陷阱的观察，强调简洁、精准、可验证 |
 | **review-html** | 自制 | git diff / commit / 显式基准引用审查，输出自包含的交互式 HTML 报告 |

@@ -159,21 +159,30 @@ test("pre-check acceptance, cancellation and errors never manage the active tool
 	}
 });
 
-test("all dev commands load the current bundled prompt-check skill before confirmation", async () => {
+test("dev commands load the bundled prompt-check and task-report-generator skills at the right step", async () => {
 	const temp = mkdtempSync(path.join(tmpdir(), "pi-pre-check-"));
 	try {
 		cpSync(path.join(root, "extensions"), path.join(temp, "extensions"), { recursive: true });
+		mkdirSync(path.join(temp, "skills"), { recursive: true });
+		cpSync(path.join(root, "skills", "task-report-generator"),
+			path.join(temp, "skills", "task-report-generator"), { recursive: true });
 		mkdirSync(path.join(temp, "skills", "prompt-check"), { recursive: true });
 		const skill = path.join(temp, "skills", "prompt-check", "SKILL.md");
+		const reportSkill = path.join(temp, "skills", "task-report-generator", "SKILL.md");
 		const original = readFileSync(path.join(root, "skills", "prompt-check", "SKILL.md"), "utf8");
+		const reportOriginal = readFileSync(path.join(root, "skills", "task-report-generator", "SKILL.md"), "utf8");
 		writeFileSync(skill, original);
+		writeFileSync(reportSkill, reportOriginal);
 		const extensions = await loadExtensions([
 			path.join(temp, "extensions/pre-check.ts"), path.join(temp, "extensions/dev-prompts.ts"),
 		], temp);
 		assert.deepEqual(extensions.errors, []);
-		for (const name of ["dev-pre-check", "dev-feat", "dev-fix", "dev-refactor", "dev-test"]) {
-			const marker = `skill revision for ${name}`;
-			writeFileSync(skill, `${original}\n${marker}\n`);
+
+		const commandFor = (name) => extensions.extensions
+			.flatMap((extension) => [...extension.commands.values()])
+			.find((item) => item.name === name);
+
+		const run = async (name, decision) => {
 			const messages = [];
 			const entries = [];
 			extensions.runtime.sendUserMessage = (content) => {
@@ -181,22 +190,59 @@ test("all dev commands load the current bundled prompt-check skill before confir
 				entries.push({ type: "message", timestamp: new Date(Date.now() + 1).toISOString(),
 					message: { role: "assistant", content: [{ type: "text", text: "已复述" }] } });
 			};
-			const ctx = { cwd: temp, hasUI: true, isIdle: () => true,
+			await commandFor(name).handler("测试任务", {
+				cwd: temp,
+				hasUI: true,
+				isIdle: () => true,
 				sessionManager: { getEntries: () => entries },
-				ui: { notify() {}, custom: () => Promise.resolve(undefined) } };
-			const command = extensions.extensions.flatMap((extension) => [...extension.commands.values()])
-				.find((item) => item.name === name);
-			await command.handler("测试任务", ctx);
-			assert.equal(messages.length, 1, `${name} must stop on cancellation`);
-			assert.ok(messages[0].includes(marker), `${name} must load the latest skill`);
-			assert.ok(messages[0].includes("测试任务"));
+				ui: { notify() {}, custom: () => Promise.resolve(decision) },
+			});
+			return messages;
+		};
+
+		for (const name of ["dev-pre-check", "dev-feat", "dev-fix", "dev-refactor", "dev-test"]) {
+			const marker = `skill revision for ${name}`;
+			const reportMarker = `report revision for ${name}`;
+			writeFileSync(skill, `${original}\n${marker}\n`);
+			writeFileSync(reportSkill, `${reportOriginal}\n${reportMarker}\n`);
+
+			const cancelled = await run(name, undefined);
+			assert.equal(cancelled.length, 1, `${name} must stop on cancellation`);
+			assert.ok(cancelled[0].includes(marker), `${name} must load the latest prompt-check skill`);
+			assert.ok(cancelled[0].includes("测试任务"));
+			assert.ok(!cancelled[0].includes(reportMarker),
+				`${name} must not load the report skill before confirmation`);
+
+			const accepted = await run(name, "是 — 意图正确，开始执行");
+			assert.equal(accepted.length, 2, `${name} must send the execution prompt after confirmation`);
+			assert.ok(accepted[1].includes(reportMarker),
+				`${name} must load the latest task-report-generator skill`);
+			assert.ok(accepted[1].includes("测试任务"));
 		}
+
+		rmSync(reportSkill);
+		const missingReportMessages = [];
+		const missingReportEntries = [];
+		extensions.runtime.sendUserMessage = (content) => {
+			missingReportMessages.push(content);
+			missingReportEntries.push({ type: "message", timestamp: new Date(Date.now() + 1).toISOString(),
+				message: { role: "assistant", content: [{ type: "text", text: "已复述" }] } });
+		};
+		await assert.rejects(commandFor("dev-pre-check").handler("测试任务", {
+			cwd: temp,
+			hasUI: true,
+			isIdle: () => true,
+			sessionManager: { getEntries: () => missingReportEntries },
+			ui: { notify() {}, custom: () => Promise.resolve("是 — 意图正确，开始执行") },
+		}), /ENOENT/);
+		assert.equal(missingReportMessages.length, 1,
+			"a missing report skill must stop before sending the execution prompt");
+
 		rmSync(skill);
-		const command = extensions.extensions[0].commands.get("dev-pre-check");
 		let sent = false;
 		extensions.runtime.sendUserMessage = () => { sent = true; };
-		await assert.rejects(command.handler("测试任务", { hasUI: true, ui: { notify() {} } }), /ENOENT/);
-		assert.equal(sent, false, "a missing skill must stop before sending the task");
+		await assert.rejects(commandFor("dev-pre-check").handler("测试任务", { hasUI: true, ui: { notify() {} } }), /ENOENT/);
+		assert.equal(sent, false, "a missing prompt-check skill must stop before sending the task");
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}

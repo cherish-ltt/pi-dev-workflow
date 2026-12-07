@@ -88,6 +88,7 @@ assertIncludes("extensions/dev-prompts.ts", "defaultAcceptanceItems", "默认验
 assertIncludes("extensions/dev-prompts.ts", "## 身份与职责", "提示词包含身份与职责段");
 assertIncludes("extensions/dev-prompts.ts", "## 已确认的任务意图", "提示词携带已确认的意图");
 assertIncludes("extensions/dev-prompts.ts", "## 验收标准", "提示词包含默认验收标准段");
+assertIncludes("extensions/dev-prompts.ts", "readBundledSkill(\"task-report-generator\")", "执行提示词读取交付报告技能");
 assertIncludes("extensions/dev-prompts.ts", "pi.sendUserMessage(prompt", "组装后的提示词直接发送给当前代理");
 
 for (const cmd of ["dev-feat", "dev-fix", "dev-refactor", "dev-test"]) {
@@ -169,6 +170,10 @@ console.log("\n📋 pre-check.ts\n");
 assertExists("extensions/pre-check.ts", "提供独立的 pre-check 扩展");
 assertIncludes("extensions/pre-check.ts", 'registerCommand("dev-pre-check"', "注册 /dev-pre-check 命令");
 assertIncludes("extensions/pre-check.ts", "export async function confirmIntent", "导出共享的意图确认循环");
+assertIncludes("extensions/pre-check.ts", "export function readBundledSkill", "提供共享的技能读取入口");
+assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"prompt-check\")", "复述提示词读取 prompt-check 技能");
+assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"task-report-generator\")", "执行提示词读取交付报告技能");
+assertIncludes("extensions/pre-check.ts", "由命令界面负责", "技能第 6 步的确认由命令界面代管");
 assertIncludes("extensions/pre-check.ts", "[pre-check] 任务意图校验：只复述，不执行", "意图校验提示词声明只复述不执行");
 assertIncludes("extensions/pre-check.ts", "pi.sendUserMessage(buildExecutionPrompt", "确认通过后才发送执行提示词");
 assertIncludes("extensions/pre-check.ts", "buildExecutionPrompt(originalPrompt: string, intent: string)", "执行提示词携带已确认的意图复述");
@@ -214,6 +219,13 @@ console.log("\n📋 技能与使用文档\n");
 
 assertNotExists("skills/grill-with-docs/", "移除旧文档同步技能");
 assertExists("skills/prompt-check/SKILL.md", "提供 prompt-check 技能");
+assertIncludes("skills/prompt-check/SKILL.md", "## 流程", "prompt-check 包含 7 步流程");
+assertIncludes("skills/prompt-check/SKILL.md", "只分析不执行", "prompt-check 明确只分析不执行");
+assertIncludes("skills/prompt-check/SKILL.md", "## 已核实的现状(相关文件)", "prompt-check 使用固定复述格式");
+assertIncludes("skills/prompt-check/SKILL.md", "dev_ask", "prompt-check 使用默认可用的 dev_ask");
+assertExists("skills/task-report-generator/SKILL.md", "提供 task-report-generator 技能");
+assertIncludes("skills/task-report-generator/SKILL.md", "## 最终报告", "task-report-generator 提供最终报告模板");
+assertIncludes("skills/task-report-generator/SKILL.md", "✅ **已完成且已验证**", "报告区分已验证与未验证项");
 assertExists("skills/project-audit-review/SKILL.md", "提供 project-audit-review 技能");
 assertExists("skills/grilling/SKILL.md", "新增 grilling 技能");
 assertIncludes("skills/grilling/SKILL.md", "Strongly prefer `dev_ask`", "grilling 强烈推荐 dev_ask");

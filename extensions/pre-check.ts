@@ -11,7 +11,8 @@
  *   4. 等待代理给出复述（代理空闲 + 本轮新增的 assistant 文本）
  *   5. 用户确认意图：正确 → 开始真正的工作；补充 → 并入意图后直接开工（不重新复述）；
  *      不正确 → 补充说明后重新复述；取消 → 结束
- *   6. 确认后，把「原始 prompt + 已确认的意图复述（含补充）」投递给代理开始执行
+ *   6. 确认后，把「原始 prompt + 已确认的意图复述（含补充）+ task-report-generator
+ *      技能指导」投递给代理开始执行
  *
  * 补全排序：命令名补全的模糊分数在 /dev* 之间相同，同分回落到扩展文件顺序，
  * 所以本扩展在 session_start 时包装一层补全 provider，把 /dev-pre-check 提到最前。
@@ -29,6 +30,11 @@ import { getLastAssistantTextAfter } from "./session-utils";
 
 // ── 提示词组装 ────────────────────────────────────────────────
 
+/** 读取包内技能全文；文件缺失时直接抛错，不静默降级。 */
+export function readBundledSkill(name: string): string {
+	return readFileSync(join(__dirname, "..", "skills", name, "SKILL.md"), "utf-8");
+}
+
 /** 组装意图校验提示词：原始 prompt + 技能指导（+ 历史修正说明）。 */
 export function buildPreCheckPrompt(originalPrompt: string, corrections: string[]): string {
 	const lines: string[] = [
@@ -38,9 +44,9 @@ export function buildPreCheckPrompt(originalPrompt: string, corrections: string[
 		originalPrompt,
 		"",
 		"## prompt-check 技能指导",
-		readFileSync(join(__dirname, "..", "skills", "prompt-check", "SKILL.md"), "utf-8"),
+		readBundledSkill("prompt-check"),
 		"",
-		"本轮只执行技能的确认前只读分析；关键问题优先使用 dev_ask。报告完成后立即停止，由命令界面负责确认，不要自行请求确认或执行任务。",
+		"本轮只执行技能的确认前只读分析：不修改文件、不执行有副作用的命令，关键问题用 dev_ask 提问；技能第 6 步「用户确认」由命令界面负责。报告完成后立即停止，不要自行请求确认或执行任务。",
 	];
 
 	if (corrections.length > 0) {
@@ -54,7 +60,7 @@ export function buildPreCheckPrompt(originalPrompt: string, corrections: string[
 	return lines.join("\n");
 }
 
-/** 组装确认后的执行提示词：原始 prompt + 已确认的意图复述。 */
+/** 组装确认后的执行提示词：原始 prompt + 已确认的意图复述 + 交付报告技能。 */
 export function buildExecutionPrompt(originalPrompt: string, intent: string): string {
 	return [
 		"[execute] 意图已确认，开始执行",
@@ -65,10 +71,14 @@ export function buildExecutionPrompt(originalPrompt: string, intent: string): st
 		"## 已由用户确认的任务意图",
 		intent,
 		"",
+		"## task-report-generator 技能指导（最终交付报告格式）",
+		readBundledSkill("task-report-generator"),
+		"",
 		"## 要求",
 		"- 现在开始执行用户原始 prompt 描述的工作。",
 		"- 以上已确认意图是本任务的权威前提；与你的理解冲突时，以该意图为准。",
 		"- 执行前若仍需澄清，先向我提问，不要臆测。",
+		"- 完成并验证后，严格按上面的 task-report-generator 技能输出最终报告。",
 	].join("\n");
 }
 
