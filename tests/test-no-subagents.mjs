@@ -227,12 +227,42 @@ assertExists("skills/task-report-generator/SKILL.md", "提供 task-report-genera
 assertIncludes("skills/task-report-generator/SKILL.md", "## 最终报告", "task-report-generator 提供最终报告模板");
 assertIncludes("skills/task-report-generator/SKILL.md", "✅ **已完成且已验证**", "报告区分已验证与未验证项");
 assertExists("skills/project-audit-review/SKILL.md", "提供 project-audit-review 技能");
-assertExists("skills/grilling/SKILL.md", "新增 grilling 技能");
-assertIncludes("skills/grilling/SKILL.md", "Strongly prefer `dev_ask`", "grilling 强烈推荐 dev_ask");
-assertIncludes("skills/grilling/SKILL.md", "investigate it yourself with read-only tools", "grilling 由当前代理只读探查事实");
-assertNotIncludes("skills/grilling/SKILL.md", "dispatch a sub-agent", "grilling 不要求派发子代理");
+assertNotExists("skills/grilling/", "移除 grilling 技能");
+assertNotExists("skills/karpathy-guidelines/", "移除 karpathy-guidelines 技能");
+assertNotExists("skills/to-prd/", "移除 to-prd 技能");
+assertExists("skills/blackbox-test/SKILL.md", "提供 blackbox-test 技能");
+assertExists("skills/deep-optimize/SKILL.md", "提供 deep-optimize 技能");
+assertExists("skills/issue-to-pr/SKILL.md", "提供 issue-to-pr 技能");
+assertExists("skills/pr-review-merge/SKILL.md", "提供 pr-review-merge 技能");
+assertExists("skills/project-feature-discovery/SKILL.md", "提供 project-feature-discovery 技能");
+
+const skillDirs = fs
+	.readdirSync(path.resolve(ROOT, "skills"), { withFileTypes: true })
+	.filter((entry) => entry.isDirectory());
+for (const dir of skillDirs) {
+	const skillFile = path.join("skills", dir.name, "SKILL.md");
+	assertExists(skillFile, `${dir.name} 包含 SKILL.md`);
+	const source = fs.readFileSync(path.resolve(ROOT, skillFile), "utf-8");
+	const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	assert(Boolean(frontmatter), `${dir.name} frontmatter 可解析`);
+	const name = frontmatter?.[1].match(/^name:\s*(.+)$/m)?.[1]?.trim();
+	const description = frontmatter?.[1].match(/^description:\s*(.+)$/m)?.[1]?.trim();
+	assert(name === dir.name, `${dir.name} 的 name 与目录名一致`);
+	assert(
+		Boolean(name) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64,
+		`${dir.name} 的 name 符合 Agent Skills 规范`,
+	);
+	assert(Boolean(description) && description.length <= 1024, `${dir.name} 的 description 非空且不超过 1024 字符`);
+}
+
 assertNotIncludes("README.md", "grill-with-docs", "README 不再介绍已删除技能");
-assertIncludes("README.md", "[grilling](https://github.com/mattpocock/skills)", "README 链接 grilling 来源");
+assertNotIncludes("README.md", "to-prd", "README 不再介绍 to-prd");
+assertNotIncludes("README.md", "karpathy-guidelines", "README 不再介绍 karpathy-guidelines");
+assertIncludes("README.md", "**blackbox-test**", "README 收录 blackbox-test");
+assertIncludes("README.md", "**deep-optimize**", "README 收录 deep-optimize");
+assertIncludes("README.md", "**issue-to-pr**", "README 收录 issue-to-pr");
+assertIncludes("README.md", "**pr-review-merge**", "README 收录 pr-review-merge");
+assertIncludes("README.md", "**project-feature-discovery**", "README 收录 project-feature-discovery");
 assertIncludes("README.md", "[rpiv-ask-user-question](https://github.com/juicesharp/rpiv-ask-user-question)", "README 链接问卷设计参考来源");
 assertNotIncludes("README.md", "pi install npm:@juicesharp/rpiv-ask-user-question", "README 不再推荐额外安装问卷插件");
 assertIncludes("README.md", "### 致谢", "README 包含来源致谢");

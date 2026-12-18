@@ -2,7 +2,7 @@
 
 # @ghyper9023/pi-dev-workflow
 
-> Developer workflow toolkit for [pi coding agent](https://pi.dev/): git commands, code review, dev commands, Karpathy guidelines, themes
+> Developer workflow toolkit for [pi coding agent](https://pi.dev/): git commands, code review, dev commands, skills, themes
 
 ## 核心理念
 
@@ -35,20 +35,24 @@ pi-package/
 │   ├── review-commit.md             # 审查 commit 的提示模板
 │   └── review-diff.md              # 审查 diff 的提示模板
 ├── skills/
-│   ├── grilling/
-│   │   └── SKILL.md                 # 设计树分轮追问，强烈推荐 dev_ask 收集决策
-│   ├── project-audit-review/          # 全面审查并提交已确认的问题
-│   │   └── SKILL.md
-│   ├── prompt-check/                  # 只读需求理解与确认
-│   │   └── SKILL.md
-│   ├── task-report-generator/         # 任务交付报告格式
-│   │   └── SKILL.md
-│   ├── karpathy-guidelines/
-│   │   └── SKILL.md                 # Karpathy 编码准则（避免 LLM 常见错误）
+│   ├── blackbox-test/
+│   │   └── SKILL.md                 # 全面黑盒测试并提交已确认的问题
+│   ├── deep-optimize/
+│   │   └── SKILL.md                 # 极限性能优化与代码库精简
+│   ├── issue-to-pr/
+│   │   └── SKILL.md                 # 从 Issue 修复到 PR 交付
+│   ├── pr-review-merge/
+│   │   └── SKILL.md                 # PR 审查、验证与合并
+│   ├── project-audit-review/
+│   │   └── SKILL.md                 # 全面审查并提交已确认的问题
+│   ├── project-feature-discovery/
+│   │   └── SKILL.md                 # 新功能探索与需求规划
+│   ├── prompt-check/
+│   │   └── SKILL.md                 # 只读需求理解与确认
 │   ├── review-html/
 │   │   └── SKILL.md                 # 代码审查 → 输出交互式 HTML 报告
-│   └── to-prd/
-│       └── SKILL.md                 # 从对话上下文生成 PRD 文档
+│   └── task-report-generator/
+│       └── SKILL.md                 # 任务交付报告格式
 ├── extensions/
 │   ├── append-system.ts             # 追加 APPEND_SYSTEM.md 提示词
 │   ├── dev-ask.ts                   # 默认可用的结构化提问工具（澄清、取舍、分轮追问）
@@ -107,7 +111,7 @@ pi-package/
 
 本包已内置类似 [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-ask-user-question) 的交互式问卷功能，因此不再推荐额外安装该插件。感谢其提供的交互与预览设计参考。
 
-`dev_ask` 加载后默认供模型直接调用，适用于普通对话中的需求澄清、方案取舍、用户偏好和 `grilling` 分轮追问，不依赖 `/dev-pre-check`；意图校验结束或取消也不会移除它。它是工具而非斜杠命令，保持 `model-only`，不能通过 codemode 等其他工具间接调用。
+`dev_ask` 加载后默认供模型直接调用，适用于普通对话中的需求澄清、方案取舍、用户偏好和分轮追问，不依赖 `/dev-pre-check`；意图校验结束或取消也不会移除它。它是工具而非斜杠命令，保持 `model-only`，不能通过 codemode 等其他工具间接调用。
 
 - 每题 2-4 个互斥选项，均附说明；推荐项在第一位，自动提供自由输入、返回上一题和 Esc 放弃。
 - 只展示当前高亮项的说明和可选 Markdown `preview`；支持说明换行、ASCII 代码块对齐、宽屏分栏、窄屏上下排列和 PgUp/PgDn 翻阅详情。
@@ -309,31 +313,22 @@ Esc 仍是取消，不隐式保存本轮新增进度；自定义输入框内 Esc
 
 PRD 模板包含：Problem Statement、Solution、User Stories、Implementation Decisions、Testing Decisions、Out of Scope、Further Notes。
 
-从对话上下文生成 PRD 也可以用 `to-prd` skill（`/skill:to-prd`）。
-
 ## Skills
 
 | Skill | 来源 | 说明 |
 |---|---|---|
-| **prompt-check** | 自制 | 只读探索需求、形成验收口径并确认；dev 命令也使用该技能 |
-| **task-report-generator** | 自制 | 结束开发/排错/操作任务时输出标准化交付报告：结果与验证、前后对比、自我 Review |
+| **blackbox-test** | 自制 | 全面黑盒测试，补充功能测试、冒烟测试及性能压力测试，确认缺陷并提交 Issue |
+| **deep-optimize** | 自制 | 深度性能优化与代码库精简，在独立分支按实测基线推进渐进式重构 |
+| **issue-to-pr** | 自制 | 从 Git 平台 Issue 出发修复缺陷并创建 Pull Request |
+| **pr-review-merge** | 自制 | 按风险审查 PR、最小复现、验证修复、检查 CI 并合并 |
 | **project-audit-review** | 自制 | 全面审查项目，验证问题并逐项提交 Issue |
-| **karpathy-guidelines** | [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | 基于 Andrej Karpathy 对 LLM 编码陷阱的观察，强调简洁、精准、可验证 |
+| **project-feature-discovery** | 自制 | 不修改源代码，探索并评估高价值新功能，提交需求 Issue |
+| **prompt-check** | 自制 | 只读探索需求、形成验收口径并确认；dev 命令也使用该技能 |
 | **review-html** | 自制 | git diff / commit / 显式基准引用审查，输出自包含的交互式 HTML 报告 |
-| **[grilling](https://github.com/mattpocock/skills)** | [mattpocock/skills](https://github.com/mattpocock/skills) | 按设计树分轮追问方案、决策或想法，每轮强烈推荐用 `dev_ask` 收集当前可回答的决策 |
-| **to-prd** | [mattpocock/skills](https://github.com/mattpocock/skills) | 从对话上下文和代码库理解生成 PRD，保存到 `.pi-dev-output/pi-prd/` |
-
-### grilling：分轮打磨方案
-
-```text
-/skill:grilling 帮我推敲邮箱密码登录方案
-```
-
-[grilling](https://github.com/mattpocock/skills) 将方案映射成设计树：每轮只询问前置条件已确定的决策（frontier），强烈推荐直接调用 `dev_ask` 一次收集本轮答案，再根据答案推进下一轮。事实由当前代理先用只读工具探查，不依赖子代理；所有分支达成共同理解、且用户明确确认后，才执行方案。该技能不再要求同步 CONTEXT.md 或 ADR。
+| **task-report-generator** | 自制 | 结束开发/排错/操作任务时输出标准化交付报告：结果与验证、前后对比、自我 Review |
 
 ### 致谢
 
-- 感谢 [mattpocock/skills](https://github.com/mattpocock/skills) 提供 `grilling` 的设计树与分轮追问方法。
 - 感谢 [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-ask-user-question) 提供结构化问卷和选项预览的设计参考；本包内置 `dev_ask`，无需为类似功能额外安装该插件。
 
 ## 自动审查
@@ -405,9 +400,6 @@ A: 使用 `Ctrl+Shift+←` 返回上一题（在选项列表和自定义输入�
 **Q: 自定义输入框中的键位有哪些？**
 A: `Enter` 确认提交，`Esc` 取消返回选项列表，`Ctrl+Shift+←` 返回上一题，`Ctrl+Shift+→` 跳过输入并继续，方向键 `←`/`→` 用于移动光标编辑已有文本。
 
-**Q: `grilling` skill 和 `/grill` 命令有什么区别？**
-A: [grilling](https://github.com/mattpocock/skills) 是 skill（`/skill:grilling`），按决策依赖分轮追问，强烈推荐每轮用 `dev_ask`，等待用户确认共同理解后才执行。`/grill` 是独立命令，一次生成问题，通过自身 TUI 收集答案、保存完整方案，并在用户选择后交给当前代理；它没有改为调用新技能。
-
 **Q: 自动审查可以关闭吗？**
 A: 检测到审查意图时选择"2. 不是审查"即可放行原消息给当前代理。如果需要完全关闭，可以在 `extensions/review-detect.ts` 中移除 `pi.on("input")` 的审查拦截逻辑。
 
@@ -421,7 +413,7 @@ A: 不会。意图校验阶段的提示词明确禁止修改/创建/删除文件
 A: 信号为「代理空闲且本轮产生了新的 assistant 文本」，以 500ms 间隔轮询、空闲阶段等待上限 20 分钟。代理忙碌（执行工具、或在 `dev_ask` 上等你作答）时不计超时，但整个复述环节最多等 30 分钟。超时后弹出「重试 / 取消」供你决定。
 
 **Q: 不通过 `/dev-pre-check` 能使用 `dev_ask` 吗？**
-A: 能。`dev_ask` 默认激活并供模型直接调用，普通对话或 `/skill:grilling` 都可以使用；`/dev-pre-check` 不再管理它的激活状态，也不会在结束后移除。它保持 `model-only`，不能通过 codemode 间接调用，也没有独立的 `/dev-ask` 命令。
+A: 能。`dev_ask` 默认激活并供模型直接调用，普通对话和各类任务都可以使用；`/dev-pre-check` 不再管理它的激活状态，也不会在结束后移除。它保持 `model-only`，不能通过 codemode 间接调用，也没有独立的 `/dev-ask` 命令。
 
 **Q: `/dev-pre-check` 会触发 Grill 或 PRD 吗？**
 A: 不会。它与 `/grill`、`/prd` 完全独立；dev 命令也只是复用它的意图复述指令，不进入任何额外流程。
