@@ -5,20 +5,21 @@
  *
  * 流程：
  *   1. 取用户原始 prompt（命令参数，缺省则弹输入框）
- *   2. 组合提示词 =「用户原始 prompt」+ 每次读取的 prompt-check 技能指导，
+ *   2. 组合提示词 =「用户原始 prompt」+ 每次读取的 prompt-check 与 sol-decision-council
+ *      技能指导，无条件强制走太阳议会多轮提案与终版蓝图签署，
  *      并把本轮任务意图改成「只做意图理解，不产生任何实质改动」
- *   3. 使用默认可用的 dev_ask 工具：模型把关键不确定项做成「题目 + 选项」问用户
- *   4. 等待代理给出复述（代理空闲 + 本轮新增的 assistant 文本）
- *   5. 用户确认意图：正确 → 开始真正的工作；补充 → 并入意图后直接开工（不重新复述）；
- *      不正确 → 补充说明后重新复述；取消 → 结束
- *   6. 确认后，把「原始 prompt + 已确认的意图复述（含补充）+ task-report-generator
- *      技能指导」投递给代理开始执行
+ *   3. 使用默认可用的 dev_ask 工具完成多轮提案问答与终版蓝图签署
+ *   4. 等待代理给出带签署标记的结果（代理空闲 + 本轮新增的 assistant 文本）
+ *   5. 按签署标记处理：确认开工 → 发送带 task-report-generator 的执行提示词；
+ *      仅保存方案 / 取消 → 结束；未识别标记或未取到结果 → 重试或取消
+ *   6. 执行提示词 =「原始 prompt + 已确认的终版蓝图 + task-report-generator 技能指导」
  *
  * 补全排序：命令名补全的模糊分数在 /dev* 之间相同，同分回落到扩展文件顺序，
  * 所以本扩展在 session_start 时包装一层补全 provider，把 /dev-pre-check 提到最前。
  *
  * confirmIntent() 是上述 2-5 步的通用实现，/dev-feat 等 dev 命令同样复用：
  * 它们把已确认的意图接进自己组装的提示词，而不是另造一套意图识别。
+ * /dev-pre-check 走太阳议会模式（confirmCouncilIntent），不使用命令界面确认。
  */
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -34,6 +35,12 @@ import { getLastAssistantTextAfter } from "./session-utils";
 export function readBundledSkill(name: string): string {
 	return readFileSync(join(__dirname, "..", "skills", name, "SKILL.md"), "utf-8");
 }
+
+/** 太阳议会复述阶段的签署结果标记：代理停止前单独输出一行，供扩展识别。 */
+export const COUNCIL_MARKER_APPROVED = "[SOL-COUNCIL:APPROVED]";
+export const COUNCIL_MARKER_SAVED = "[SOL-COUNCIL:SAVED]";
+export const COUNCIL_MARKER_CANCELLED = "[SOL-COUNCIL:CANCELLED]";
+const COUNCIL_MARKERS = [COUNCIL_MARKER_APPROVED, COUNCIL_MARKER_SAVED, COUNCIL_MARKER_CANCELLED];
 
 /** 组装意图校验提示词：原始 prompt + 技能指导（+ 历史修正说明）。 */
 export function buildPreCheckPrompt(originalPrompt: string, corrections: string[]): string {
@@ -58,6 +65,32 @@ export function buildPreCheckPrompt(originalPrompt: string, corrections: string[
 	}
 
 	return lines.join("\n");
+}
+
+/** 组装太阳议会模式的意图校验提示词：原始 prompt + prompt-check + sol-decision-council。 */
+export function buildCouncilPreCheckPrompt(originalPrompt: string): string {
+	return [
+		"[pre-check] 任务意图校验（太阳议会）：先提案签署，不执行",
+		"",
+		"## 用户原始 prompt（原文）",
+		originalPrompt,
+		"",
+		"## prompt-check 技能指导",
+		readBundledSkill("prompt-check"),
+		"",
+		"## sol-decision-council 技能指导（太阳议会，无条件强制执行）",
+		readBundledSkill("sol-decision-council"),
+		"",
+		"## 本轮执行约束（与上述技能冲突时以本节为准）",
+		"- 本工作流无条件启用太阳议会：不论用户原始 prompt 是否包含触发词，都必须完成只读探索、多轮提案问答与终版蓝图签署。",
+		"- 先按 prompt-check 输出固定格式的复述（已核实的现状、重新复述用户 prompt、目标与验收、不确定之处、一句话概括），再按 sol-decision-council 发起多轮提案问答。",
+		"- 「只分析不执行」在本工作流中指：签署确认前禁止修改/创建/删除文件，禁止运行有副作用的命令，禁止输出代码或补丁；但允许输出太阳议会要求的提案、选项与终版蓝图。",
+		"- 终版蓝图签署必须使用 dev_ask 工具，固定提供「确认开工」「微调决策」「仅保存方案」三个选项（自由输入使用 dev_ask 原生入口）。",
+		`- 用户选择「确认开工」后，不要执行任务，只在最后单独输出一行 ${COUNCIL_MARKER_APPROVED} 并立即停止。`,
+		`- 用户选择「仅保存方案」并按技能询问、保存路径完成后，只在最后单独输出一行 ${COUNCIL_MARKER_SAVED} 并立即停止。`,
+		`- 用户取消或选择结束任务时，只在最后单独输出一行 ${COUNCIL_MARKER_CANCELLED} 并立即停止。`,
+		"- 技能第 6 步「用户确认」由终版蓝图签署代替，命令界面不再另行确认。",
+	].join("\n");
 }
 
 /** 组装确认后的执行提示词：原始 prompt + 已确认的意图复述 + 交付报告技能。 */
@@ -185,6 +218,53 @@ export async function confirmIntent(
 	}
 }
 
+/** 太阳议会模式的签署结果。 */
+export type CouncilOutcome =
+	| { status: "approved"; intent: string }
+	| { status: "saved" }
+	| { status: "cancelled" };
+
+function stripCouncilMarkers(text: string): string {
+	return text
+		.split("\n")
+		.filter((line) => !COUNCIL_MARKERS.includes(line.trim()))
+		.join("\n")
+		.trim();
+}
+
+/**
+ * 太阳议会模式：等待代理完成多轮提案与终版蓝图签署，按签署标记返回结果。
+ * 代理在 dev_ask 上等待用户作答期间保持忙碌，不触发空闲超时。
+ */
+async function confirmCouncilIntent(
+	task: string,
+	ctx: ExtensionCommandContext,
+	pi: ExtensionAPI,
+): Promise<CouncilOutcome | undefined> {
+	for (;;) {
+		ctx.ui.notify("正在让代理按太阳议会流程探索并提案（只分析，不执行）...", "info");
+		const sentAt = Date.now();
+		pi.sendUserMessage(buildCouncilPreCheckPrompt(task), { deliverAs: "followUp" });
+
+		const text = await waitForRestatement(ctx, sentAt);
+		if (!text) {
+			const retry = await uiSelect(ctx, "未获取到太阳议会的提案结果", ["重试", "取消"]);
+			if (retry === "重试") continue;
+			return undefined;
+		}
+
+		if (text.includes(COUNCIL_MARKER_APPROVED)) {
+			return { status: "approved", intent: stripCouncilMarkers(text) };
+		}
+		if (text.includes(COUNCIL_MARKER_SAVED)) return { status: "saved" };
+		if (text.includes(COUNCIL_MARKER_CANCELLED)) return { status: "cancelled" };
+
+		const retry = await uiSelect(ctx, "未识别到太阳议会终版蓝图签署结果", ["重试", "取消"]);
+		if (retry === "重试") continue;
+		return undefined;
+	}
+}
+
 // ── 流程 ─────────────────────────────────────────────────────
 
 async function runPreCheck(
@@ -210,14 +290,18 @@ async function runPreCheck(
 		if (!originalPrompt) return;
 	}
 
-	const intent = await confirmIntent(originalPrompt, ctx, pi);
-	if (!intent) {
+	const outcome = await confirmCouncilIntent(originalPrompt, ctx, pi);
+	if (!outcome || outcome.status === "cancelled") {
 		ctx.ui.notify("已取消，未执行任何改动", "info");
 		return;
 	}
+	if (outcome.status === "saved") {
+		ctx.ui.notify("方案已保存，未执行任何改动", "info");
+		return;
+	}
 
-	pi.sendUserMessage(buildExecutionPrompt(originalPrompt, intent), { deliverAs: "followUp" });
-	ctx.ui.notify("意图已确认，开始执行", "info");
+	pi.sendUserMessage(buildExecutionPrompt(originalPrompt, outcome.intent), { deliverAs: "followUp" });
+	ctx.ui.notify("终版蓝图已确认，开始执行", "info");
 }
 
 // ── 补全优先排序 ─────────────────────────────────────────────

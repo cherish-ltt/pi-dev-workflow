@@ -129,8 +129,15 @@ test("default sessions and reload declare dev_ask with general-purpose and grill
 	}
 });
 
-test("pre-check acceptance, cancellation and errors never manage the active tool list", async () => {
-	for (const decision of ["是 — 意图正确，开始执行", undefined, new Error("dialog failed")]) {
+test("pre-check council outcome and errors never manage the active tool list", async () => {
+	const cases = [
+		{ text: "太阳议会终版蓝图\n[SOL-COUNCIL:APPROVED]", expectedMessages: 2, intent: "太阳议会终版蓝图" },
+		{ text: "方案已保存\n[SOL-COUNCIL:SAVED]", expectedMessages: 1 },
+		{ text: "已取消\n[SOL-COUNCIL:CANCELLED]", expectedMessages: 1 },
+		{ text: "未带签署标记的输出", decision: undefined, expectedMessages: 1 },
+		{ text: "未带签署标记的输出", decision: new Error("dialog failed"), rejects: /dialog failed/ },
+	];
+	for (const item of cases) {
 		const extensions = await loadExtensions([path.join(root, "extensions/pre-check.ts")], root);
 		assert.deepEqual(extensions.errors, []);
 		const command = extensions.extensions[0].commands.get("dev-pre-check");
@@ -141,20 +148,23 @@ test("pre-check acceptance, cancellation and errors never manage the active tool
 		extensions.runtime.sendUserMessage = (content) => {
 			messages.push(content);
 			entries.push({ type: "message", timestamp: new Date(Date.now() + 1).toISOString(),
-				message: { role: "assistant", content: [{ type: "text", text: "已复述的意图" }] } });
+				message: { role: "assistant", content: [{ type: "text", text: item.text }] } });
 		};
 		const ctx = {
 			hasUI: true,
 			isIdle: () => true,
 			sessionManager: { getEntries: () => entries },
-			ui: { notify() {}, custom: () => decision instanceof Error ? Promise.reject(decision) : Promise.resolve(decision) },
+			ui: {
+				notify() {},
+				custom: () => item.decision instanceof Error ? Promise.reject(item.decision) : Promise.resolve(item.decision),
+			},
 		};
-		if (decision instanceof Error) {
-			await assert.rejects(command.handler("测试任务", ctx), /dialog failed/);
+		if (item.rejects) {
+			await assert.rejects(command.handler("测试任务", ctx), item.rejects);
 		} else {
 			await command.handler("测试任务", ctx);
-			assert.equal(messages.length, decision ? 2 : 1);
-			if (decision) assert.ok(messages[1].includes("已复述的意图"));
+			assert.equal(messages.length, item.expectedMessages);
+			if (item.intent) assert.ok(messages[1].includes(item.intent));
 		}
 	}
 });
@@ -166,12 +176,17 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 		mkdirSync(path.join(temp, "skills"), { recursive: true });
 		cpSync(path.join(root, "skills", "task-report-generator"),
 			path.join(temp, "skills", "task-report-generator"), { recursive: true });
+		cpSync(path.join(root, "skills", "sol-decision-council"),
+			path.join(temp, "skills", "sol-decision-council"), { recursive: true });
 		mkdirSync(path.join(temp, "skills", "prompt-check"), { recursive: true });
 		const skill = path.join(temp, "skills", "prompt-check", "SKILL.md");
+		const councilSkill = path.join(temp, "skills", "sol-decision-council", "SKILL.md");
 		const reportSkill = path.join(temp, "skills", "task-report-generator", "SKILL.md");
 		const original = readFileSync(path.join(root, "skills", "prompt-check", "SKILL.md"), "utf8");
+		const councilOriginal = readFileSync(path.join(root, "skills", "sol-decision-council", "SKILL.md"), "utf8");
 		const reportOriginal = readFileSync(path.join(root, "skills", "task-report-generator", "SKILL.md"), "utf8");
 		writeFileSync(skill, original);
+		writeFileSync(councilSkill, councilOriginal);
 		writeFileSync(reportSkill, reportOriginal);
 		const extensions = await loadExtensions([
 			path.join(temp, "extensions/pre-check.ts"), path.join(temp, "extensions/dev-prompts.ts"),
@@ -185,10 +200,13 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 		const run = async (name, decision) => {
 			const messages = [];
 			const entries = [];
+			const reply = name === "dev-pre-check"
+				? `已复述\n${decision ? "[SOL-COUNCIL:APPROVED]" : "[SOL-COUNCIL:CANCELLED]"}`
+				: "已复述";
 			extensions.runtime.sendUserMessage = (content) => {
 				messages.push(content);
 				entries.push({ type: "message", timestamp: new Date(Date.now() + 1).toISOString(),
-					message: { role: "assistant", content: [{ type: "text", text: "已复述" }] } });
+					message: { role: "assistant", content: [{ type: "text", text: reply }] } });
 			};
 			await commandFor(name).handler("测试任务", {
 				cwd: temp,
@@ -202,13 +220,22 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 
 		for (const name of ["dev-pre-check", "dev-feat", "dev-fix", "dev-refactor", "dev-test"]) {
 			const marker = `skill revision for ${name}`;
+			const councilMarker = `council revision for ${name}`;
 			const reportMarker = `report revision for ${name}`;
 			writeFileSync(skill, `${original}\n${marker}\n`);
+			writeFileSync(councilSkill, `${councilOriginal}\n${councilMarker}\n`);
 			writeFileSync(reportSkill, `${reportOriginal}\n${reportMarker}\n`);
 
 			const cancelled = await run(name, undefined);
 			assert.equal(cancelled.length, 1, `${name} must stop on cancellation`);
 			assert.ok(cancelled[0].includes(marker), `${name} must load the latest prompt-check skill`);
+			if (name === "dev-pre-check") {
+				assert.ok(cancelled[0].includes(councilMarker),
+					"dev-pre-check must load the latest sol-decision-council skill");
+			} else {
+				assert.ok(!cancelled[0].includes(councilMarker),
+					`${name} must not load sol-decision-council`);
+			}
 			assert.ok(cancelled[0].includes("测试任务"));
 			assert.ok(!cancelled[0].includes(reportMarker),
 				`${name} must not load the report skill before confirmation`);
@@ -226,7 +253,7 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 		extensions.runtime.sendUserMessage = (content) => {
 			missingReportMessages.push(content);
 			missingReportEntries.push({ type: "message", timestamp: new Date(Date.now() + 1).toISOString(),
-				message: { role: "assistant", content: [{ type: "text", text: "已复述" }] } });
+				message: { role: "assistant", content: [{ type: "text", text: "已复述\n[SOL-COUNCIL:APPROVED]" }] } });
 		};
 		await assert.rejects(commandFor("dev-pre-check").handler("测试任务", {
 			cwd: temp,
