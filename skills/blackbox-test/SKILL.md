@@ -1,7 +1,7 @@
 ---
 name: blackbox-test
 description: |-
-  当用户要求从真实用户或外部接口视角对项目开展全面黑盒测试、补充缺失的黑盒功能/冒烟/边界/端到端测试代码、执行限时性能或压力测试（评估 QPS、延迟、并发与恢复能力），并将确认的缺陷附带最小复现提交为 Issue（不修复业务代码）时触发。常见触发说法：“做全面黑盒测试”“补充黑盒测试覆盖”“写冒烟测试”“做 E2E/端到端测试”“测外部 API/CLI”“跑压力测试/性能测试/负载测试”“找边界 Bug 提 Issue”“只测不修”“blackbox test”“smoke test”“stress/load test”“blackbox-test”。不要触发于：源码级白盒质量审计、仅编写内部单元测试、修复缺陷并提交 PR、重构或优化业务代码性能、规划新功能需求，或审查并合并现有 PR。
+  当用户要求从真实用户或外部调用者视角（HTTP API、CLI、GUI、SDK、网络协议等）对项目开展全面黑盒测试、补充缺失的黑盒功能/冒烟/边界/集成/端到端测试代码，或执行基准、并发稳定性、容量及限时压力测试（评估 QPS、延迟、并发承载边界与恢复能力），并在发现确认缺陷时附带最小复现提交 Issue（只测不修业务代码）时触发。常见触发说法：“做全面黑盒测试”“全面测一遍”“跑一遍完整测试”“补充黑盒测试覆盖”“补齐测试用例”“写冒烟测试”“做 E2E/端到端测试”“模拟真实用户测一下”“测外部 API/CLI/GUI”“把接口全测一遍”“验证一下异常输入”“测测边界情况”“加点回归/集成测试”“跑压力测试/性能测试/负载测试/基准测试”“压一下服务”“benchmark 跑一下”“测并发极限和承载边界”“测测高并发扛不扛得住”“测一下 QPS 和延迟”“看看系统极限在哪”“找边界 Bug 提 Issue”“QA 测试”“只测不修”“blackbox test”“smoke test”“stress/load test”“test end to end”“black-box testing”“E2E test”“integration test”“API testing”“CLI testing”“GUI testing”“QA testing”“performance test”“benchmark”“load testing”“soak test”“boundary test”“edge case testing”“regression test”“repro bug”“blackbox-test”。不要触发于：源码级白盒质量审计、仅编写内部单元测试、修复缺陷并提交 PR/MR、重构或优化业务代码性能、规划新功能需求，或审查并合并现有 PR/MR。
 
 ---
 

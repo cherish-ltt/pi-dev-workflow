@@ -1,7 +1,7 @@
 ---
 name: deep-optimize
 description: |-
-  当用户要求对项目或核心模块进行深度性能优化、极限提速、降低内存/分配开销、架构减负或大刀阔斧精简代码库（功能零破坏前提下做算法升级、去冗余抽象或删减死代码）时触发。常见触发说法：“深度优化”“性能优化”“把速度拉满/极限提速”“优化吞吐和延迟”“降低内存占用”“代码库瘦身/精简”“架构减负”“大刀阔斧重构”“砍掉冗余层/多余代码”“deep optimize”“deep-optimize”“simplify the codebase”。不要触发于：只排查性能问题并提 Issue 而不改代码、仅执行压力测试或补充黑盒测试、修复具体 Bug Issue、仅口头讨论优化思路不改代码，或纯格式化/改名/清缓存/仅调大配置参数等表面操作。
+  当用户要求对项目或核心模块进行深度性能优化、极限提速、降低 CPU/内存/分配/I/O 开销、架构减负或大刀阔斧精简代码库（功能与对外行为零破坏前提下做算法升级、内存布局优化、去冗余抽象或删减死代码）时触发。常见触发说法：“深度优化”“性能优化”“跑得太慢了优化一下”“把速度拉满/极限提速”“压榨一下性能”“把耗时打下来”“优化吞吐和延迟”“优化下执行效率”“消除性能瓶颈”“重写热点路径”“降低 CPU/内存占用”“减少内存分配/GC 压力”“代码库瘦身/精简”“把代码精简一半”“代码太臃肿了减减负”“太重了轻量化一下”“架构减负”“大刀阔斧重构”“砍掉冗余层/死代码”“砍掉没用的东西”“去重删冗余”“benchmark 提速”“performance tuning”“make it faster”“trim dead code”“deep optimize”“deep-optimize”“simplify the codebase”“optimize performance”“speed up”“reduce latency”“improve throughput”“reduce memory usage”“reduce allocations”“hot path optimization”“profile and optimize”“debloat”“remove bloat”“cut code size”“codebase slimming”“architectural simplification”“refactor for performance”。不要触发于：只排查性能问题并提 Issue 而不改代码、仅执行压力测试或补充黑盒测试、修复具体 Bug Issue、为新增功能或改变对外行为而进行的重构、仅口头讨论优化思路不改代码，或纯格式化/改名/局部小幅整理/清缓存/仅调大配置参数等表面操作。
 ---
 
 # Deep Optimize — 极限性能优化与大刀阔斧精简

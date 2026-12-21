@@ -1,7 +1,7 @@
 ---
 name: issue-to-pr
 description: |-
-  当用户要求根据项目 Git 平台中的 Issue（指定编号或全部未完成 Issue）排查认领、修复缺陷、实现改进并提交 Pull Request，或处理相关 PR 的 Review 修改反馈时触发。常见触发说法：“修复 Issue”“解决 #123”“把这些 Issue 改掉”“认领并处理 Issue”“根据 Issue 提 PR”“批量修 Bug”“实现某个需求 Issue”“fix issue”“resolve issues”“issue-to-pr”。不要触发于：仅排查问题并创建 Issue 而不修改代码、审查并合并现有 PR、仅补充黑盒测试与压力测试代码、仅探索新功能并提需求 Issue，或与 Git Issue 闭环无关的普通本地改动与问答。
+  当用户要求根据项目 Git 平台中的 Issue（指定编号、筛选批次或全部未完成 Issue）排查认领、修复缺陷或实现改进并提交 Pull Request / Merge Request，或作为作者继续处理关联 PR/MR 的 Review 修改意见与 CI 失败时触发。常见触发说法：“修复 Issue”“解决 #123”“搞定这个 Issue”“把这些 Issue 改掉”“把挂着的 Issue 清了”“清一下 open issues”“处理一下工单/Issue”“照着 Issue 改代码”“把这个单子修了”“认领并处理 Issue”“认领任务开干”“根据 Issue 提 PR/MR”“修完提个 PR”“拉分支修一下”“批量修 Bug”“实现某个需求 Issue”“按 PR review 意见修改”“把 PR 评论改一下”“修一下 PR 的 CI”“fix issue”“resolve issues”“tackle issues”“work on #123”“submit PR for issue”“claim issue”“implement issue”“open a PR”“create PR/MR”“bugfix PR”“fix open issues”“address PR review comments”“fix PR feedback”“fix CI on PR”“close issues with PR”“issue-to-pr”。不要触发于：仅排查问题并创建 Issue 而不修改代码、审查并合并他人或现有 PR/MR、仅补充黑盒测试与压力测试代码、仅探索新功能并提需求 Issue，或与 Git Issue 闭环无关的普通本地改动与问答。
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: pr-review-merge
 description: |-
-  当用户要求审查、验证、处理冲突并合并项目中现有的 Pull Request（单个、指定批次或全部开放 PR），或在合并后安全清理无用分支时触发。常见触发说法：“审 PR”“检查并合并 PR”“把 PR 合了”“合入 main”“review PR #12”“处理 PR 冲突并合并”“squash merge”“验收外部作者 PR”“清理已合并分支”“pr-review-merge”。不要触发于：根据 Issue 写代码并新建 PR、对仓库做全面缺陷审计并创建 Issue、补充黑盒测试或压测代码，或挖掘规划新功能需求。
+  当用户要求审查、安全核验、复现验证、处理冲突并合并项目中现有的 Pull Request / Merge Request（单个、指定批次或全部开放 PR/MR，含同账号已验证、外部作者或无关联 Issue 的 PR/MR），并在成功合并后按需安全清理其无用分支时触发。常见触发说法：“审 PR/MR”“帮我看下 PR”“过一下这个 PR”“看看 PR 改得行不行”“看下 PR 有没有坑”“检查并合并 PR”“验收并合入”“看看这些 PR 能不能合”“把 PR 合了”“合入 main”“批量合并 open PR”“把队列里的 PR 清一下”“把挂着的 PR 处理了”“检查外部 PR 有没有安全隐患”“过一遍外部提交”“验收外部作者 PR”“review PR #12”“处理 PR 冲突并合并”“解决冲突合进去”“合完删下分支”“squash merge”“merge PR”“check and merge”“review MR”“merge MR”“squash and merge”“approve and merge”“batch merge PRs”“merge open PRs”“resolve PR conflicts”“verify PR”“security review PR”“check external PR”“PR triage”“cleanup merged branches”“pr-review-merge”。不要触发于：根据 Issue 写代码并新建 PR/MR、作为作者根据 Review 意见修改自己的 PR 代码、仅清理与 PR 合并无关的普通本地/远程 Git 分支、对仓库做全面缺陷审计并创建 Issue、补充黑盒测试或压测代码，或挖掘规划新功能需求。
 
 ---
 

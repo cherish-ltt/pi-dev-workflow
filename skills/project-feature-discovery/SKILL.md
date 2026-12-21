@@ -1,7 +1,7 @@
 ---
 name: project-feature-discovery
 description: |-
-  当用户要求在不修改源代码的前提下，结合项目现状、历史 Issue/PR、用户反馈或外部资料挖掘并评估真正值得新增的功能需求，整理创建 Feature/Enhancement 类 Issue 时触发。常见触发说法：“看看还能加什么功能”“探索新功能”“下一步做什么功能”“挖掘需求”“分析产品/功能缺口”“规划 roadmap”“提几个新功能 Issue”“feature discovery”“what features should we add”“project-feature-discovery”。不要触发于：排查 Bug/安全漏洞/代码缺陷、编写黑盒或压力测试代码、直接写代码实现功能或修复 Issue、优化性能或精简既有代码，或围绕单一已定方案进行多轮拍板决策。
+  当用户要求在不修改源代码的前提下，结合项目现状、历史 Issue/PR、用户反馈或外部资料，挖掘、反证并分级评估真正值得新增的功能需求，输出候选规划并按需整理创建 Feature/Enhancement 类 Issue 时触发。常见触发说法：“看看还能加什么功能”“项目缺什么功能”“探索新功能”“下一步做什么功能”“帮我想想下一版做什么”“项目还能怎么演进”“有什么值得做的特性”“挖掘需求”“梳理下需求池”“调研一下还缺什么能力”“分析产品/功能缺口”“看看有什么短板/痛点”“对比竞品还缺啥”“找找高价值改进点”“还能补齐什么场景”“给点产品迭代建议”“规划 roadmap”“提几个新功能 Issue”“feature discovery”“what features should we add”“brainstorm features”“product backlog”“next milestone ideas”“feature ideation”“product discovery”“roadmap planning”“gap analysis”“missing features”“suggest enhancements”“feature proposals”“new feature ideas”“backlog grooming”“create feature issues”“next release ideas”“project-feature-discovery”。不要触发于：排查 Bug/安全漏洞/代码缺陷、编写黑盒或压力测试代码、为已确定的单一具体功能写详细设计/PRD 或直接编码实现、修复现有 Issue、优化性能或精简既有代码，或围绕已定方向进行多轮选项拍板决策。
 
 ---
 
