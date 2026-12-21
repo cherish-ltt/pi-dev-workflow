@@ -20,5 +20,6 @@
 
 ```text
 f89a717 feat(prompts): 更新全局规则并新增轻量实测与零污染规范
+9629f33 docs(version): 记录未发布变更
 0028151 docs(readme): 移除 pi-mcp-adapter、billion-context、termdraw/pi 推荐条目
 ```
