@@ -1,6 +1,7 @@
 ---
 name: pr-review-merge
-description: 按风险对项目 Pull Request 进行审查、最小复现、修复验证、CI 检查、冲突处理及依次合并。已明确完成全量验证的同账号 PR 避免重复测试；其他作者 PR 严格核对 Issue 并独立验证。默认仅使用 Squash and merge，合并后安全清理无用分支。禁止调用任何子代理；署名必须由用户明确提供或确认。
+description: |-
+  当用户要求审查、验证、处理冲突并合并项目中现有的 Pull Request（单个、指定批次或全部开放 PR），或在合并后安全清理无用分支时触发。常见触发说法：“审 PR”“检查并合并 PR”“把 PR 合了”“合入 main”“review PR #12”“处理 PR 冲突并合并”“squash merge”“验收外部作者 PR”“清理已合并分支”“pr-review-merge”。不要触发于：根据 Issue 写代码并新建 PR、对仓库做全面缺陷审计并创建 Issue、补充黑盒测试或压测代码，或挖掘规划新功能需求。
 
 ---
 

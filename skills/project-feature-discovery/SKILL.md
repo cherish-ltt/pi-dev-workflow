@@ -1,6 +1,7 @@
 ---
 name: project-feature-discovery
-description: 不修改项目源代码，通过真实代码与项目文档探索、历史 Issue/PR、知识库、用户反馈及必要的网络研究，发现并严格评估真正有价值的新功能。按迫切、稍缓、锦上添花分级，默认每次最多创建 3 条独立需求类 Issue，附固定的目标、证据、基础设计和验收结构。禁止调用任何子代理；Issue 署名必须由用户明确提供或确认。
+description: |-
+  当用户要求在不修改源代码的前提下，结合项目现状、历史 Issue/PR、用户反馈或外部资料挖掘并评估真正值得新增的功能需求，整理创建 Feature/Enhancement 类 Issue 时触发。常见触发说法：“看看还能加什么功能”“探索新功能”“下一步做什么功能”“挖掘需求”“分析产品/功能缺口”“规划 roadmap”“提几个新功能 Issue”“feature discovery”“what features should we add”“project-feature-discovery”。不要触发于：排查 Bug/安全漏洞/代码缺陷、编写黑盒或压力测试代码、直接写代码实现功能或修复 Issue、优化性能或精简既有代码，或围绕单一已定方案进行多轮拍板决策。
 
 ---
 

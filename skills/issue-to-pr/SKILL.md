@@ -1,6 +1,7 @@
 ---
 name: issue-to-pr
-description: 根据项目 Git 平台中的 Issue 修复缺陷、Bug 和实施改进。通过 Issue 状态检查与认领机制避免重复工作，制定修复计划，逐项创建独立分支、实施修改、测试验证、提交 Commit 并创建 Pull Request。支持关联 Issue 合并处理及 PR Review。
+description: |-
+  当用户要求根据项目 Git 平台中的 Issue（指定编号或全部未完成 Issue）排查认领、修复缺陷、实现改进并提交 Pull Request，或处理相关 PR 的 Review 修改反馈时触发。常见触发说法：“修复 Issue”“解决 #123”“把这些 Issue 改掉”“认领并处理 Issue”“根据 Issue 提 PR”“批量修 Bug”“实现某个需求 Issue”“fix issue”“resolve issues”“issue-to-pr”。不要触发于：仅排查问题并创建 Issue 而不修改代码、审查并合并现有 PR、仅补充黑盒测试与压力测试代码、仅探索新功能并提需求 Issue，或与 Git Issue 闭环无关的普通本地改动与问答。
 
 ---
 
