@@ -133,10 +133,10 @@ pi-package/
 
 ## 每轮动态上下文提醒（turn-reminders）
 
-`extensions/turn-reminders.ts` 通过独立的 `before_agent_start` 钩子，在每轮用户发新 prompt 前向 `systemPrompt` 动态注入两项提醒（后续可按需扩展更多条目）：
+`extensions/turn-reminders.ts` 通过独立的 `before_agent_start` 钩子，在每轮用户发新 prompt 前以隐藏消息（`message` + `display: false`）注入两项提醒（不修改第 0 条 `systemPrompt`，避免破坏 Prompt Cache，后续可按需扩展更多条目）：
 
 1. **Todo 清单状态提醒**：实时读取当前会话分支的 `dev_todo` 状态（空 / 未完成 / 全部完成），提醒 AI 持续维护、转向重排或新任务先 `clear` 再建单。
-2. **模糊内容澄清提醒**：遇到任意模糊、不明确或存在多路径的内容时，禁止自行臆测，优先调用 `dev_ask` 向用户确认（不可用时降级到其他 ask 类工具或纯文本提问）。
+2. **模糊内容澄清提醒**：区分“查清代码/运行现状”与“替新需求做决策”（禁止让既有代码或旧文档直接左右新 prompt 决策），遇到任意模糊或拿捏不准之处，优先调用 `dev_ask` 向用户确认（不可用时降级到其他 ask 类工具或纯文本提问）。
 
 ## 意图预检（/dev-pre-check）
 

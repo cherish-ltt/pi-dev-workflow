@@ -180,29 +180,37 @@ test("turn-reminders.ts independently injects todo anti-drift and dev_ask clarif
 	};
 	const { ctx } = makeMockCtx(entries);
 
-	// 1. 空状态：同时包含 Todo 空清单提醒 + 模糊内容澄清提醒
+	// 1. 空状态：通过 message(display:false) 注入，不改 systemPrompt（保留 Prompt Cache），同时包含 Todo + 澄清提醒
 	const emptyRes = await beforeStart({ systemPrompt: "BASE" }, ctx);
-	assert.ok(emptyRes.systemPrompt.includes("当前待办清单为空"));
-	assert.ok(emptyRes.systemPrompt.includes("本轮澄清确认提醒"));
-	assert.ok(emptyRes.systemPrompt.includes("dev_ask"));
-	assert.ok(emptyRes.systemPrompt.includes("其他可用的 ask 类工具"));
-	assert.ok(emptyRes.systemPrompt.includes("纯文本提问"));
+	assert.equal(emptyRes.systemPrompt, undefined, "must not overwrite systemPrompt so prompt cache stays intact");
+	assert.equal(emptyRes.message?.customType, "turn-reminders");
+	assert.equal(emptyRes.message?.display, false);
+	assert.ok(emptyRes.message.content.includes("当前待办清单为空"));
+	assert.ok(emptyRes.message.content.includes("本轮澄清确认提醒"));
+	assert.ok(emptyRes.message.content.includes("dev_ask"));
+	assert.ok(emptyRes.message.content.includes("其他可用的 ask 类工具"));
+	assert.ok(emptyRes.message.content.includes("纯文本提问"));
+	assert.ok(emptyRes.message.content.includes("旧文档"));
 
 	// 2. 有未完成项：提醒继续更新 & 中途改向时同步 delete/update/create，同时仍带澄清提醒
 	await tool.execute("t1", { action: "create", subject: "实现核心逻辑" }, undefined, undefined, ctx);
 	const activeRes = await beforeStart({ systemPrompt: "BASE" }, ctx);
-	assert.ok(activeRes.systemPrompt.includes("仍有 1 项未完成"));
-	assert.ok(activeRes.systemPrompt.includes("中途改向/改需求"));
-	assert.ok(activeRes.systemPrompt.includes("不要只在首个 prompt 更新"));
-	assert.ok(activeRes.systemPrompt.includes("本轮澄清确认提醒"));
+	assert.equal(activeRes.systemPrompt, undefined);
+	assert.equal(activeRes.message?.display, false);
+	assert.ok(activeRes.message.content.includes("仍有 1 项未完成"));
+	assert.ok(activeRes.message.content.includes("中途改向/改需求"));
+	assert.ok(activeRes.message.content.includes("不要只在首个 prompt 更新"));
+	assert.ok(activeRes.message.content.includes("本轮澄清确认提醒"));
 
 	// 3. 全部完成：提醒新功能前先 clear 再 create，同时仍带澄清提醒
 	await tool.execute("t2", { action: "update", id: 1, status: "completed" }, undefined, undefined, ctx);
 	const doneRes = await beforeStart({ systemPrompt: "BASE" }, ctx);
-	assert.ok(doneRes.systemPrompt.includes("已全部完成"));
-	assert.ok(doneRes.systemPrompt.includes("clear"));
-	assert.ok(doneRes.systemPrompt.includes("不要停留在旧已完成清单上不再建单"));
-	assert.ok(doneRes.systemPrompt.includes("本轮澄清确认提醒"));
+	assert.equal(doneRes.systemPrompt, undefined);
+	assert.equal(doneRes.message?.display, false);
+	assert.ok(doneRes.message.content.includes("已全部完成"));
+	assert.ok(doneRes.message.content.includes("clear"));
+	assert.ok(doneRes.message.content.includes("不要停留在旧已完成清单上不再建单"));
+	assert.ok(doneRes.message.content.includes("本轮澄清确认提醒"));
 });
 
 test("session_start / session_compact / session_tree replay persisted dev_todo state and restore widget", async () => {
@@ -331,10 +339,12 @@ test("workflow execution prompts and APPEND_SYSTEM reinforce todo discipline", a
 	assert.ok(perfMessages[1].includes("dev_todo"));
 	assert.ok(perfMessages[1].includes("调整任务方向"));
 
-	// 验证 APPEND_SYSTEM.md 包含 todo 三条防遗忘纪律
+	// 验证 APPEND_SYSTEM.md 包含 todo 三条防遗忘纪律与现状/决策分离原则
 	const appendSystem = readFileSync(path.join(root, "prompts/APPEND_SYSTEM.md"), "utf8");
 	assert.ok(appendSystem.includes("任务清单纪律"));
 	assert.ok(appendSystem.includes("禁止只在首个 prompt 维护 todos"));
 	assert.ok(appendSystem.includes("中途转向必须重排清单"));
 	assert.ok(appendSystem.includes("新任务必须清空重建"));
+	assert.ok(appendSystem.includes("查清现状与需求决策分开"));
+	assert.ok(appendSystem.includes("旧文档"));
 });
