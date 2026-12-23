@@ -29,7 +29,7 @@
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { runQuestionnaire, type DevAskQuestion } from "./dev-ask";
-import { readBundledSkill, waitForRestatement } from "./pre-check";
+import { readBundledSkill, TODO_DISCIPLINE_LINES, waitForRestatement } from "./pre-check";
 import { uiSelect } from "./ui-helpers";
 
 /** 准备阶段确认结果标记：代理停止前单独输出一行，供扩展识别。 */
@@ -176,6 +176,7 @@ export function buildPerfExecutionPrompt(
 		"- 对用户明确要求「遵守原逻辑」的特殊业务代码严禁触碰；仅可对明确授权「允许突破限制」的位置进行优化。",
 		"- 执行阶段若需向用户补充提问，同样默认优先使用本项目自带的 `dev_ask` 工具（不可用时允许使用外部 `ask` 类工具，如有）。",
 		"- 完整遵循 `deep-optimize` 的六阶段工作流（独立分支隔离、测试与基线锁定、轻量探针实测、最多 1~5 个方向、每方向最多 3 轮迭代、失败回退并清理分支）。",
+		...TODO_DISCIPLINE_LINES,
 		"- 完成并验证后，严格按上面的 `task-report-generator` 技能指导输出最终交付报告，并将 `deep-optimize` 阶段 6 要求的基线量化对比表、各方向探针与轮次结论、保留改动拆解及内存/配置合规说明完整纳入报告。",
 	].join("\n");
 }

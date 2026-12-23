@@ -93,6 +93,14 @@ export function buildCouncilPreCheckPrompt(originalPrompt: string): string {
 	].join("\n");
 }
 
+/** 跨工作流复用的 todo 工具提醒段，避免 AI 多轮遗忘更新、转向不改单或新任务不建单。 */
+export const TODO_DISCIPLINE_LINES = [
+	"- 若当前会话有可用的 todo 工具（优先 `dev_todo`，其次其他可用 `todo` 工具，同一任务只用一套），立即按本任务拆解并维护待办清单：",
+	"  1. 多轮对话期间持续更新状态（开工前标 `in_progress`，完成后立即标 `completed`），不要只在首个 prompt 维护；",
+	"  2. 若中途用户通过新 prompt 调整任务方向、范围或方案，必须立即 `delete`/`update` 过时旧项并 `create` 新方向任务，严禁继续沿用旧清单；",
+	"  3. 若上一任务已全部完成且本轮是新功能/新目标，必须先 `clear` 清空旧清单，再为当前任务重新 `create` 新清单。",
+];
+
 /** 组装确认后的执行提示词：原始 prompt + 已确认的意图复述 + 交付报告技能。 */
 export function buildExecutionPrompt(originalPrompt: string, intent: string): string {
 	return [
@@ -110,6 +118,7 @@ export function buildExecutionPrompt(originalPrompt: string, intent: string): st
 		"## 要求",
 		"- 现在开始执行用户原始 prompt 描述的工作。",
 		"- 以上已确认意图是本任务的权威前提；与你的理解冲突时，以该意图为准。",
+		...TODO_DISCIPLINE_LINES,
 		"- 执行前若仍需澄清，先向我提问，不要臆测。",
 		"- 完成并验证后，严格按上面的 task-report-generator 技能输出最终报告。",
 	].join("\n");

@@ -58,6 +58,7 @@ pi-package/
 ├── extensions/
 │   ├── append-system.ts             # 追加 APPEND_SYSTEM.md 提示词
 │   ├── dev-ask.ts                   # 默认可用的结构化提问工具（澄清、取舍、分轮追问）
+│   ├── dev-todo.ts                  # 内置待办清单工具（dev_todo）、/dev-todos 与实时悬浮面板
 │   ├── dev-prompts.ts               # dev 命令（/dev-feat、/dev-fix、/dev-refactor、/dev-test）
 │   ├── git-commands.ts              # git 命令（直接执行）
 │   ├── grill-me-agent.ts            # /grill、/grill-resume 与 /prd 命令 + 运行时
@@ -65,6 +66,7 @@ pi-package/
 │   ├── pre-check.ts                 # 意图校验（/dev-pre-check + 共享的 confirmIntent / 只读探查规则）
 │   ├── review-detect.ts             # 自动审查意图检测
 │   ├── session-utils.ts             # 项目探测、验收标准、轮询等待
+│   ├── turn-reminders.ts            # 每轮动态上下文提醒（Todo 状态快照 + 模糊内容 dev_ask 澄清）
 │   └── ui-helpers.ts                # TUI 组件构建器（Select/Confirm/Input）
 └── themes/
     └── claude-code-theme.json       # Claude Code CLI 风格主题
@@ -117,6 +119,24 @@ pi-package/
 - 只展示当前高亮项的说明和可选 Markdown `preview`；支持说明换行、ASCII 代码块对齐、宽屏分栏、窄屏上下排列和 PgUp/PgDn 翻阅详情。
 - 每轮一次问完前置条件已明确的问题，收到答案后再问依赖这些答案的下一轮；查得到的事实先自己查，已回答的决策不重复询问。
 - 没有交互界面时不会弹出问卷；模型应把待决问题写入文字说明。未作答不代表同意推荐项，作答也不等于授权执行未被要求的操作。
+
+## 待办清单（dev_todo / /dev-todos）
+
+本包内置多步骤待办清单工具 `dev_todo` 与 `/dev-todos` 命令，并与第三方 `rpiv-todo`（`todo` / `/todos`）命名隔离、和平共存。
+
+- **实时悬浮面板**：在输入框上方实时展示进行中、待办与已完成任务进度，支持点击标题行或按 `Alt+T` 折叠/展开；列表清空后自动隐藏。
+- **会话持久化**：状态写入会话分支（`dev-todo-state` 与工具结果），`/reload`、会话压缩（`session_compact`）与切换分支（`session_tree`）后自动恢复。
+- **反注意力漂移强化**：通过 `promptGuidelines`、`prompts/APPEND_SYSTEM.md`、工作流执行提示词（`/dev-pre-check`、`/dev-feat|fix|refactor|test`、`/perf-deep-optimize`）以及独立的 `extensions/turn-reminders.ts` 每轮动态上下文提醒，重点防范三类遗忘：
+  1. 只在首个 prompt 创建/更新 todos，后续轮次不再维护；
+  2. 中途通过新 prompt 调整任务方向后，未同步删除/修改旧项而是沿用旧清单走过场；
+  3. 首个任务全部完成后，新 prompt 提出新功能时未 `clear` 并重建新清单。
+
+## 每轮动态上下文提醒（turn-reminders）
+
+`extensions/turn-reminders.ts` 通过独立的 `before_agent_start` 钩子，在每轮用户发新 prompt 前向 `systemPrompt` 动态注入两项提醒（后续可按需扩展更多条目）：
+
+1. **Todo 清单状态提醒**：实时读取当前会话分支的 `dev_todo` 状态（空 / 未完成 / 全部完成），提醒 AI 持续维护、转向重排或新任务先 `clear` 再建单。
+2. **模糊内容澄清提醒**：遇到任意模糊、不明确或存在多路径的内容时，禁止自行臆测，优先调用 `dev_ask` 向用户确认（不可用时降级到其他 ask 类工具或纯文本提问）。
 
 ## 意图预检（/dev-pre-check）
 

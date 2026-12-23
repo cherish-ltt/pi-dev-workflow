@@ -15,7 +15,7 @@
  */
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { confirmIntent, readBundledSkill } from "./pre-check";
+import { confirmIntent, readBundledSkill, TODO_DISCIPLINE_LINES } from "./pre-check";
 import { detectProjectDefaults, defaultAcceptanceItems, type ProjectDefaults } from "./session-utils";
 import { uiTaskArg } from "./ui-helpers";
 
@@ -97,6 +97,9 @@ function buildDevPrompt(
 		"## 身份与职责",
 		`你是${type.role(d)}。`,
 		...type.duties.map((duty) => `- ${duty}`),
+		"",
+		"## 任务进度管理（Todo 清单）",
+		...TODO_DISCIPLINE_LINES,
 		"",
 		"## 验收标准",
 		"以下为默认收尾验收基线；任务描述中另有明确验收标准时，以任务描述为准。",
