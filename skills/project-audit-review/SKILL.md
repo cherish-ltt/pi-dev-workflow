@@ -2,7 +2,6 @@
 name: project-audit-review
 description: |-
   当用户要求对软件项目进行全面质量审查、源码级审计或系统性隐患排查，找出并验证功能 Bug、安全漏洞、并发/稳定性缺陷、性能瓶颈、体验/交互问题或工程质量与架构维护性隐患，并输出审计报告及按需提交 Git Issue（只审查验证、不修复业务代码）时触发。常见触发说法：“全面审查项目”“项目体检/审计”“代码审计”“全面查一遍”“拉网排查”“排查所有 Bug”“有没有隐藏 Bug”“排查隐患”“找找潜在问题”“帮我看看项目有什么坑”“看看哪里容易出问题”“安全审计/找漏洞”“查查有没有漏洞”“检查并发和性能隐患”“检查一下稳定性”“评估架构和工程质量”“看看代码质量怎么样”“代码有没有硬伤”“扫描一下问题”“code review 整个项目”“review 一下整个仓库”“只查不改”“audit this repo”“health check”“find bugs in repo”“code audit”“security audit”“full codebase review”“repo audit”“bug hunt”“vulnerability scan”“quality audit”“report bugs only”“audit without fixing”“file issues for bugs”“project-audit-review”。不要触发于：修改代码修复 Issue 或提交 PR/MR、编写黑盒/冒烟/压力测试代码、审查并合并现有 PR/MR、规划新功能需求、直接优化性能或重构代码，以及单段代码的简单问答。
-
 ---
 
 # Project Audit — 全面项目审查
