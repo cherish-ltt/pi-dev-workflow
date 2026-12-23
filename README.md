@@ -61,6 +61,7 @@ pi-package/
 │   ├── dev-prompts.ts               # dev 命令（/dev-feat、/dev-fix、/dev-refactor、/dev-test）
 │   ├── git-commands.ts              # git 命令（直接执行）
 │   ├── grill-me-agent.ts            # /grill、/grill-resume 与 /prd 命令 + 运行时
+│   ├── perf-deep-optimize.ts        # 深度性能优化（/perf-deep-optimize：三步边界确认 + deep-optimize 技能）
 │   ├── pre-check.ts                 # 意图校验（/dev-pre-check + 共享的 confirmIntent / 只读探查规则）
 │   ├── review-detect.ts             # 自动审查意图检测
 │   ├── session-utils.ts             # 项目探测、验收标准、轮询等待
@@ -153,15 +154,34 @@ pi-package/
 
 ### 补全优先排序
 
-输入 `/dev` 时，补全列表把 `/dev-pre-check` 排在 `/dev-feat` 等命令前面。
+命令名补全时，优先列表顺序为 `/dev-pre-check` → `/perf-deep-optimize` → 其余命令。
 
-命令名补全由模糊匹配打分，`/dev-pre-check` 与 `/dev-feat` 命中相同前缀、分数相同，同分时排序回落到扩展加载顺序（也就是扩展文件名顺序），而 pi 没有提供扩展可用的命令优先级接口。因此本扩展在 `session_start` 时用 `ctx.ui.addAutocompleteProvider()` 包一层补全 provider，仅在命令名补全（prefix 形如 `/dev`）时把 `dev-pre-check` 提到首位，参数与路径补全不受影响。
+命令名补全由模糊匹配打分，同分时排序回落到扩展加载顺序（也就是扩展文件名顺序），而 pi 没有提供扩展可用的命令优先级接口。因此本扩展在 `session_start` 时用 `ctx.ui.addAutocompleteProvider()` 包一层补全 provider，仅在命令名补全（prefix 形如 `/dev`、`/`）时按 `PRIORITY_COMMANDS` 提权，参数与路径补全不受影响。
 
 ### 与其他 dev 命令的关系
 
 `/dev-pre-check` 只做「执行前对齐意图」这一件事，可独立用于任意任务。
 
 `/dev-feat` 等 dev 命令内部复用 `confirmIntent`，每轮读取包内的 `prompt-check` 技能作为意图识别指导，并由命令界面完成意图确认（不加载太阳议会）；提示词组装、默认验收标准填充由它们自己完成，不依赖 `/dev-pre-check` 命令本身。用户确认后的执行提示词同样附带 `task-report-generator` 技能，交付格式与 `/dev-pre-check` 保持一致。
+
+## 深度性能优化（/perf-deep-optimize）
+
+将 `deep-optimize` 技能包装为与 `/dev-pre-check` 类似的「先只读确认边界，再按实测基线攻坚」两阶段命令；在补全列表中紧跟 `/dev-pre-check` 之后。
+
+```text
+/perf-deep-optimize 优化 src/parser 解析性能
+```
+
+不带参数时直接以当前项目整体为目标，立即进入第 1 步问答。
+
+### 流程
+
+1. **本地前置问卷（`dev_ask` 问卷组件，零模型 Token）** — 触发命令后由扩展本地直接弹出 2 题问卷（支持自由输入、返回上一题、Esc 取消）：
+   - **优化取向**：性能与内存平衡（推荐） / 速度优先（空间换时间） / 内存优先（省空间为主）
+   - **改动深度**：仅优化内部实现（推荐，兼容 Public API 与输入/输出数据格式） / 可改 Public API（兼容输入/输出数据格式） / 允许彻底重构（功能目标不变）
+2. **只读通读源码** — 将上述已确认决策直接注入提示词，代理不再重复询问，先只读通读源码排查与性能算法无关的特殊业务逻辑或硬性约束（如刻意 `sleep`、节流/退避、固定顺序/校验/限流护栏等）。
+3. **特殊业务约束确认（`dev_ask`，0 ~ N 题）** — 若发现上述特殊位置，逐项点明文件路径与当前行为，询问「遵守原逻辑（推荐）」或「允许突破限制」；无此类位置则直接跳过。
+4. **开工确认与执行** — 汇总全部边界并经 `dev_ask` 确认（「确认开工 / 调整边界 / 取消优化」）；确认开工后加载包内 `skills/deep-optimize/SKILL.md` 与 `skills/task-report-generator/SKILL.md`（准备阶段不加载），且用户已确认的边界优先级高于技能默认红线，完成后按 `task-report-generator` 输出最终交付报告并纳入 `deep-optimize` 阶段 6 的量化对比与分支结论；中途取消则不做任何改动。
 
 ## Dev 命令
 

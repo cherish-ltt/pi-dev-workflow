@@ -14,8 +14,8 @@
  *      仅保存方案 / 取消 → 结束；未识别标记或未取到结果 → 重试或取消
  *   6. 执行提示词 =「原始 prompt + 已确认的终版蓝图 + task-report-generator 技能指导」
  *
- * 补全排序：命令名补全的模糊分数在 /dev* 之间相同，同分回落到扩展文件顺序，
- * 所以本扩展在 session_start 时包装一层补全 provider，把 /dev-pre-check 提到最前。
+ * 补全排序：命令名补全的模糊分数在同前缀命令之间相同，同分回落到扩展文件顺序，
+ * 所以本扩展在 session_start 时包装一层补全 provider，将优先命令（/dev-pre-check、/perf-deep-optimize）提到最前。
  *
  * confirmIntent() 是上述 2-5 步的通用实现，/dev-feat 等 dev 命令同样复用：
  * 它们把已确认的意图接进自己组装的提示词，而不是另造一套意图识别。
@@ -53,7 +53,7 @@ export function buildPreCheckPrompt(originalPrompt: string, corrections: string[
 		"## prompt-check 技能指导",
 		readBundledSkill("prompt-check"),
 		"",
-		"本轮只执行技能的确认前只读分析：不修改文件、不执行有副作用的命令，关键问题用 dev_ask 提问；技能第 6 步「用户确认」由命令界面负责。报告完成后立即停止，不要自行请求确认或执行任务。",
+		"本轮只执行技能的确认前只读分析：不修改文件、不执行有副作用的命令，关键问题默认优先使用本项目自带的 dev_ask 工具提问（dev_ask 不可用时允许使用外部 ask 类工具，如有）；技能第 6 步「用户确认」由命令界面负责。报告完成后立即停止，不要自行请求确认或执行任务。",
 	];
 
 	if (corrections.length > 0) {
@@ -85,7 +85,7 @@ export function buildCouncilPreCheckPrompt(originalPrompt: string): string {
 		"- 本工作流无条件启用太阳议会：不论用户原始 prompt 是否包含触发词，都必须完成只读探索、多轮提案问答与终版蓝图签署。",
 		"- 先按 prompt-check 输出固定格式的复述（已核实的现状、重新复述用户 prompt、目标与验收、不确定之处、一句话概括），再按 sol-decision-council 发起多轮提案问答。",
 		"- 「只分析不执行」在本工作流中指：签署确认前禁止修改/创建/删除文件，禁止运行有副作用的命令，禁止输出代码或补丁；但允许输出太阳议会要求的提案、选项与终版蓝图。",
-		"- 终版蓝图签署必须使用 dev_ask 工具，固定提供「确认开工」「微调决策」「仅保存方案」三个选项（自由输入使用 dev_ask 原生入口）。",
+		"- 所有向用户提问与终版蓝图签署默认优先使用本项目自带的 dev_ask 工具（仅当 dev_ask 不可用时允许使用外部 ask 类工具，如有）；终版蓝图签署固定提供「确认开工」「微调决策」「仅保存方案」三个选项（自由输入使用工具原生入口）。",
 		`- 用户选择「确认开工」后，不要执行任务，只在最后单独输出一行 ${COUNCIL_MARKER_APPROVED} 并立即停止。`,
 		`- 用户选择「仅保存方案」并按技能询问、保存路径完成后，只在最后单独输出一行 ${COUNCIL_MARKER_SAVED} 并立即停止。`,
 		`- 用户取消或选择结束任务时，只在最后单独输出一行 ${COUNCIL_MARKER_CANCELLED} 并立即停止。`,
@@ -167,7 +167,7 @@ async function resolveDecision(ctx: ExtensionCommandContext, intent: string): Pr
  * 用 pollFor 的绝对超时会把「模型正在提问」误判成「未获取到复述」。
  * 同时保留一个绝对上限，避免代理一直不空闲时无限等待。
  */
-async function waitForRestatement(ctx: ExtensionCommandContext, sentAt: number): Promise<string | undefined> {
+export async function waitForRestatement(ctx: ExtensionCommandContext, sentAt: number): Promise<string | undefined> {
 	const startedAt = Date.now();
 	let deadline = startedAt + PRE_CHECK_TIMEOUT_MS;
 
@@ -307,10 +307,10 @@ async function runPreCheck(
 // ── 补全优先排序 ─────────────────────────────────────────────
 
 /**
- * 补全列表里优先排到最前的命令。
+ * 补全列表里优先排到最前的命令（按数组顺序排列）。
  * 值是命令名（不带前导斜杠），与补全项 value 的形态一致。
  */
-const PRIORITY_COMMANDS = ["dev-pre-check"];
+const PRIORITY_COMMANDS = ["dev-pre-check", "perf-deep-optimize"];
 
 /**
  * 包一层补全 provider：命令名补全时把 PRIORITY_COMMANDS 提到最前。

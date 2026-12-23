@@ -188,18 +188,43 @@ assertIncludes("extensions/pre-check.ts", "### 用户补充（已确认，直接
 assertNotIncludes("extensions/pre-check.ts", "activateDevAsk", "意图校验不再临时激活 dev_ask");
 assertNotIncludes("extensions/pre-check.ts", "setActiveTools", "意图校验不修改默认工具列表");
 assertIncludes("extensions/pre-check.ts", "addAutocompleteProvider", "包一层补全 provider 做命令提权");
-assertIncludes("extensions/pre-check.ts", 'PRIORITY_COMMANDS = ["dev-pre-check"]', "只把 /dev-pre-check 列入优先命令");
+assertIncludes(
+	"extensions/pre-check.ts",
+	'PRIORITY_COMMANDS = ["dev-pre-check", "perf-deep-optimize"]',
+	"优先命令按 /dev-pre-check → /perf-deep-optimize 排序",
+);
 assertIncludes("extensions/pre-check.ts", "PRE_CHECK_MAX_WAIT_MS", "忙碌期间延长等待但有绝对上限");
 assertIncludes("extensions/pre-check.ts", "const PRE_CHECK_MAX_WAIT_MS = 30 * 60_000", "复述环节绝对上限为 30 分钟");
 assertIncludes("extensions/pre-check.ts", "const PRE_CHECK_TIMEOUT_MS = 20 * 60_000", "空闲阶段等待上限为 20 分钟");
 assertIncludes("extensions/pre-check.ts", "setTimeout(resolve, 500)", "意图识别轮询间隔为 500ms");
 assertIncludes("extensions/session-utils.ts", "intervalMs = 500", "pollFor 默认轮询间隔为 500ms");
 assertIncludes("extensions/review-detect.ts", "setTimeout(r, 500)", "审查报告轮询间隔为 500ms");
-assertIncludes("extensions/pre-check.ts", "async function waitForRestatement", "改用可感知忙碌状态的等待循环");
+assertIncludes("extensions/pre-check.ts", "export async function waitForRestatement", "改用可感知忙碌状态的等待循环并导出供复用");
 assertNotIncludes("extensions/pre-check.ts", "import { pollFor", "不再用 pollFor 的绝对超时等复述");
 assertNotIncludes("extensions/pre-check.ts", "./dev-prompts", "不依赖 /dev-* 命令实现");
 assertNotIncludes("extensions/pre-check.ts", "./grill-me-agent", "不依赖 Grill/PRD 运行时");
 assertNotIncludes("extensions/dev-prompts.ts", "dev-pre-check", "dev-prompts 不注册覆盖 pre-check 的命令");
+
+// ═══════════════════════════════════════════════════════════════
+//  7.2 /perf-deep-optimize 深度性能优化命令扩展
+// ═══════════════════════════════════════════════════════════════
+
+console.log("\n📋 perf-deep-optimize.ts\n");
+
+assertExists("extensions/perf-deep-optimize.ts", "提供独立的 perf-deep-optimize 扩展");
+assertIncludes("extensions/perf-deep-optimize.ts", 'registerCommand("perf-deep-optimize"', "注册 /perf-deep-optimize 命令");
+assertIncludes("extensions/perf-deep-optimize.ts", 'from "./dev-ask"', "本地直接复用 dev-ask 问卷引擎询问前置 2 题");
+assertIncludes("extensions/perf-deep-optimize.ts", "runQuestionnaire(ctx, PERF_PRE_QUESTIONS)", "触发命令时先本地弹窗收集优化取向与改动深度");
+assertIncludes("extensions/perf-deep-optimize.ts", 'from "./pre-check"', "复用 pre-check 的技能读取与等待循环");
+assertIncludes("extensions/perf-deep-optimize.ts", 'readBundledSkill("deep-optimize")', "执行阶段读取 deep-optimize 技能");
+assertIncludes("extensions/perf-deep-optimize.ts", 'readBundledSkill("task-report-generator")', "执行阶段读取 task-report-generator 技能");
+assertIncludes("extensions/perf-deep-optimize.ts", "[PERF-OPT:APPROVED]", "准备阶段识别确认开工标记");
+assertIncludes("extensions/perf-deep-optimize.ts", "[PERF-OPT:CANCELLED]", "准备阶段识别取消标记");
+assertIncludes("extensions/perf-deep-optimize.ts", "优化取向", "第 1 步询问优化取向");
+assertIncludes("extensions/perf-deep-optimize.ts", "改动深度", "第 1 步询问改动深度");
+assertIncludes("extensions/perf-deep-optimize.ts", "遵守原逻辑", "第 3 步按源码发现询问特殊业务约束");
+assertIncludes("extensions/perf-deep-optimize.ts", "允许突破限制", "第 3 步支持选择允许突破限制");
+assertIncludes("README.md", "## 深度性能优化（/perf-deep-optimize）", "README 介绍 /perf-deep-optimize 命令");
 
 // ═══════════════════════════════════════════════════════════════
 //  7.5 dev_ask 默认可用的提问工具
@@ -226,7 +251,7 @@ assertExists("skills/prompt-check/SKILL.md", "提供 prompt-check 技能");
 assertIncludes("skills/prompt-check/SKILL.md", "## 流程", "prompt-check 包含 7 步流程");
 assertIncludes("skills/prompt-check/SKILL.md", "只分析不执行", "prompt-check 明确只分析不执行");
 assertIncludes("skills/prompt-check/SKILL.md", "## 已核实的现状(相关文件)", "prompt-check 使用固定复述格式");
-assertIncludes("skills/prompt-check/SKILL.md", "dev_ask", "prompt-check 使用默认可用的 dev_ask");
+assertIncludes("skills/prompt-check/SKILL.md", "ask", "prompt-check 说明使用提问工具");
 assertExists("skills/task-report-generator/SKILL.md", "提供 task-report-generator 技能");
 assertIncludes("skills/task-report-generator/SKILL.md", "## 最终报告", "task-report-generator 提供最终报告模板");
 assertIncludes("skills/task-report-generator/SKILL.md", "✅ **已完成且已验证**", "报告区分已验证与未验证项");

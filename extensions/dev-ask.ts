@@ -45,15 +45,15 @@ const DevAskParamsSchema = Type.Object({
 	}),
 });
 
-type DevAskQuestion = Static<typeof QuestionSchema>;
+export type DevAskQuestion = Static<typeof QuestionSchema>;
 
-interface AskAnswer {
+export interface AskAnswer {
 	header: string;
 	question: string;
 	answer: string | null;
 }
 
-interface DevAskDetails {
+export interface DevAskDetails {
 	answers: AskAnswer[];
 	cancelled: boolean;
 }
@@ -171,7 +171,7 @@ function askQuestion(
 }
 
 /** 逐题弹「题目 + 选项」，可回上一题、可自由输入；Esc 放弃剩余的题。 */
-async function runQuestionnaire(
+export async function runQuestionnaire(
 	ctx: ExtensionContext,
 	questions: DevAskQuestion[],
 ): Promise<DevAskDetails> {
