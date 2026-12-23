@@ -32,6 +32,8 @@ const enter = "\r";
 const escape = "\x1b";
 const pageDown = "\x1b[6~";
 const pageUp = "\x1b[5~";
+const space = " ";
+const backspace = "\x7f";
 
 async function ask(questions, dialogs, rows = 32) {
 	let calls = 0;
@@ -79,12 +81,14 @@ function render(component, width) {
 	return lines.map(clean).join("\n");
 }
 
-test("schema exposes an optional Markdown preview and retains single-choice question limits", () => {
+test("schema exposes an optional Markdown preview, multiSelect and retains question limits", () => {
 	const questions = tool.parameters.properties.questions;
 	const options = questions.items.properties.options;
 	assert.equal(options.minItems, 2);
 	assert.equal(options.maxItems, 4);
 	assert.equal(questions.maxItems, undefined);
+	assert.equal(questions.items.properties.multiSelect.type, "boolean");
+	assert.ok(!questions.items.required.includes("multiSelect"));
 	assert.equal(options.items.properties.preview.type, "string");
 	assert.ok(!options.items.required.includes("preview"));
 	assert.equal(tool.defaultActive, true);
@@ -413,4 +417,99 @@ test("non-interactive sessions still report that no question was shown", async (
 	assert.equal(result.details.cancelled, true);
 	assert.deepEqual(result.details.answers, []);
 	assert.ok(result.content[0].text.includes("没有交互界面"));
+});
+
+test("multiSelect supports space toggle, preserves ASCII preview, requires at least one selection, and combines inline custom input", async () => {
+	const multi = {
+		...question,
+		multiSelect: true,
+		options: [
+			question.options[0],
+			question.options[1],
+			{ label: "方案丙", description: "丙的说明" },
+		],
+	};
+	const { result } = await ask([multi], [(component) => {
+		const initial = render(component, 120);
+		assert.ok(initial.includes("（多选）"));
+		assert.ok(initial.includes("[ ] 方案甲"));
+		assert.ok(initial.includes("| input |"));
+		assert.ok(initial.includes("    |"));
+		assert.ok(initial.includes("  output"));
+
+		// 未勾选任何项时按 Enter 不提交并给出提示
+		component.handleInput(enter);
+		const emptyWarning = render(component, 120);
+		assert.ok(emptyWarning.includes("请至少选择一项"));
+
+		// Space 勾选再取消再勾选第一项
+		component.handleInput(space);
+		assert.ok(render(component, 120).includes("[✔] 方案甲"));
+		component.handleInput(space);
+		assert.ok(render(component, 120).includes("[ ] 方案甲"));
+		component.handleInput(space);
+
+		// 下移到第三项勾选，右侧详情同步切换
+		component.handleInput(down);
+		assert.ok(render(component, 120).includes("乙的独有说明"));
+		component.handleInput(down);
+		assert.ok(render(component, 120).includes("丙的说明"));
+		component.handleInput(space);
+
+		// 下移到末尾自定义项，直接行内输入（不弹二次对话框）
+		component.handleInput(down);
+		const customFocused = render(component, 120);
+		assert.ok(customFocused.includes("自定义输入:"));
+		for (const ch of "补充方案丁") component.handleInput(ch);
+		const customTyped = render(component, 120);
+		assert.ok(customTyped.includes("[✔] 补充方案丁"));
+
+		// 按 Enter 一并提交已勾选的预设选项与自定义内容
+		component.handleInput(enter);
+	}]);
+	assert.equal(result.details.cancelled, false);
+	assert.deepEqual(result.details.answers[0].selected, ["方案甲", "方案丙", "补充方案丁"]);
+	assert.equal(result.details.answers[0].answer, "方案甲、方案丙、补充方案丁");
+	assert.ok(result.content[0].text.includes("方案甲、方案丙、补充方案丁"));
+});
+
+test("multiSelect allows custom-only answer, backspace unchecks empty custom input, and back navigation restores previous selections", async () => {
+	const multi1 = { ...question, header: "多选题1", multiSelect: true };
+	const multi2 = { ...question, header: "多选题2", multiSelect: true };
+	const { result } = await ask([multi1, multi2], [
+		// 第一题只选方案乙
+		(component) => {
+			component.handleInput(down);
+			component.handleInput(space);
+			component.handleInput(enter);
+		},
+		// 第二题直接按 Enter 选「返回上一题」
+		(component) => {
+			const text = render(component, 100);
+			assert.ok(text.includes("返回上一题并重新作答"));
+			component.handleInput(enter);
+		},
+		// 回到第一题时应保留刚才的「方案乙」勾选状态，再加选方案甲
+		(component) => {
+			const restored = render(component, 100);
+			assert.ok(restored.includes("[✔] 方案乙"));
+			component.handleInput(space);
+			component.handleInput(enter);
+		},
+		// 第二题：先在自定义行输入再清空确认取消打钩，再重新输入自定义内容单独提交
+		(component) => {
+			component.handleInput(down); // 方案甲
+			component.handleInput(down); // 方案乙
+			component.handleInput(down); // 自己输入
+			component.handleInput("X");
+			assert.ok(render(component, 100).includes("[✔] X"));
+			component.handleInput(backspace);
+			assert.ok(render(component, 100).includes("[ ] ✎ 自己输入"));
+			for (const ch of "只写自定义") component.handleInput(ch);
+			component.handleInput(enter);
+		},
+	]);
+	assert.equal(result.details.cancelled, false);
+	assert.deepEqual(result.details.answers[0].selected, ["方案甲", "方案乙"]);
+	assert.deepEqual(result.details.answers[1].selected, ["只写自定义"]);
 });

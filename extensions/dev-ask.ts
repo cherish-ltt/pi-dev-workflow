@@ -9,7 +9,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defineTool, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "@earendil-works/pi-ai";
-import { Key, Markdown, SelectList, matchesKey, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Input, Key, Markdown, SelectList, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { BACK_OPTION_TEXT, uiInput } from "./ui-helpers";
 
 export const DEV_ASK_TOOL_NAME = "dev_ask";
@@ -19,6 +19,8 @@ const MAX_OPTIONS = 4;
 
 /** 每个问题自动追加的自定义作答入口。 */
 const CUSTOM_CHOICE = "✎ 自己输入…";
+const CHECKED_BOX = "[✔]";
+const UNCHECKED_BOX = "[ ]";
 
 const OptionSchema = Type.Object({
 	label: Type.String({ maxLength: 60, description: "选项标签，1-5 个词" }),
@@ -31,10 +33,13 @@ const OptionSchema = Type.Object({
 const QuestionSchema = Type.Object({
 	header: Type.String({ maxLength: 16, description: "该问题的短标签，最多 16 字符" }),
 	question: Type.String({ description: "完整的决策问题，以问号结尾；仅询问前置条件已明确、当前可回答的问题" }),
+	multiSelect: Type.Optional(Type.Boolean({
+		description: "是否允许多选；默认 false。为 true 时用户可按 Space 勾选多个选项（含末尾自定义输入项），按 Enter 确认提交",
+	})),
 	options: Type.Array(OptionSchema, {
 		minItems: MIN_OPTIONS,
 		maxItems: MAX_OPTIONS,
-		description: `${MIN_OPTIONS}-${MAX_OPTIONS} 个互斥选项，推荐的放第一个并在 label 末尾加「（推荐）」`,
+		description: `${MIN_OPTIONS}-${MAX_OPTIONS} 个选项（单选互斥，multiSelect 为 true 时可同时多选），推荐项放第一个并在 label 末尾加「（推荐）」`,
 	}),
 });
 
@@ -51,6 +56,7 @@ export interface AskAnswer {
 	header: string;
 	question: string;
 	answer: string | null;
+	selected?: string[];
 }
 
 export interface DevAskDetails {
@@ -64,11 +70,88 @@ const DEV_ASK_DESCRIPTION = `默认可用的结构化提问工具，用于需求
 - 只问需要用户决定的关键问题：能从代码、文档或环境查到的事实先自己查，不要问琐碎细节或重复询问已回答的问题。
 - 每轮只询问前置条件已明确、当前可回答的问题，题数不限，一次调用问完；等待答案后再组织依赖这些答案的下一轮，不要提前猜测。
 - 在 grilling 技能指导下强烈推荐直接调用 dev_ask：每轮把设计树当前 frontier 的问题一起提交，收到答案后重算 frontier，再开展下一轮。
-- 每题给 ${MIN_OPTIONS}-${MAX_OPTIONS} 个互斥选项，每个选项都有 label（1-5 个词）和 description（含义或取舍）。推荐项放第一个，在 label 末尾加「（推荐）」。
-- 不要自行添加自定义输入或返回选项，界面会自动提供；用户可在任一题选「${CUSTOM_CHOICE}」自由作答，按 Esc 可放弃提问。
+- 每题给 ${MIN_OPTIONS}-${MAX_OPTIONS} 个选项，每个选项都有 label（1-5 个词）和 description（含义或取舍）。单选时选项互斥，多个选项可同时成立时设 multiSelect: true。推荐项放第一个，在 label 末尾加「（推荐）」。
+- 不要自行添加自定义输入或返回选项，界面会自动提供；用户可在任一题选「${CUSTOM_CHOICE}」自由作答（多选模式下支持直接行内输入并与预设选项合并提交），按 Esc 可放弃提问。
 - 详情区只显示当前高亮选项的 description 和可选 preview，并自动换行。对比布局、结构图、代码或配置时可提供 Markdown preview；ASCII 图和代码用代码块保留对齐，普通偏好问题不必提供预览。
 - 答案表示用户对所问决策的选择，不等于授权执行未被要求的操作；未作答不等于同意推荐项。当前会话没有交互界面时改用文字说明待决问题。
 - 工具仅供模型直接调用，不通过 codemode 或其他工具间接调用。`;
+
+type QuestionChoice = Static<typeof OptionSchema>;
+
+interface DetailPanelState {
+	offset: number;
+	height: number;
+	length: number;
+	previews: Map<number, Markdown>;
+}
+
+function renderQuestionLayout(
+	width: number,
+	rows: number,
+	theme: ExtensionContext["ui"]["theme"],
+	title: string,
+	hint: string,
+	options: string[],
+	choiceIndex: number,
+	choice: QuestionChoice,
+	detail: DetailPanelState,
+	extraLines: string[] = [],
+	notice?: string,
+): string[] {
+	const wide = width >= 80;
+	const leftWidth = wide ? Math.min(32, Math.floor(width * 0.35)) : width;
+	const detailWidth = wide ? width - leftWidth - 3 : width;
+	const innerWidth = Math.max(1, detailWidth - 4);
+	const titleLines = wrapTextWithAnsi(title, width).map((line) => theme.fg("accent", line));
+	const noticeLines = notice ? wrapTextWithAnsi(notice, width).map((line) => theme.fg("warning", line)) : [];
+	const hintLines = wrapTextWithAnsi(hint, width).map((line) => theme.fg("dim", line));
+	const content = [
+		...wrapTextWithAnsi(choice.label, innerWidth).map((line) => theme.fg("accent", line)),
+		"",
+		...wrapTextWithAnsi(choice.description, innerWidth).map((line) => theme.fg("text", line)),
+	];
+	if (choice.preview) {
+		let preview = detail.previews.get(choiceIndex);
+		if (!preview) {
+			preview = new Markdown(choice.preview, 0, 0, getMarkdownTheme());
+			detail.previews.set(choiceIndex, preview);
+		}
+		content.push("", ...preview.render(innerWidth));
+	}
+	detail.length = content.length;
+	detail.height = Math.max(
+		1,
+		rows - titleLines.length - hintLines.length - noticeLines.length - extraLines.length - 6
+			- (wide ? 0 : options.length + 1),
+	);
+	detail.offset = Math.max(0, Math.min(detail.offset, detail.length - detail.height));
+	const details = content.slice(detail.offset, detail.offset + detail.height);
+	const panel = detailWidth < 4 ? details : [
+		theme.fg("border", `╭${"─".repeat(detailWidth - 2)}╮`),
+		...details.map((line) => {
+			const padding = " ".repeat(Math.max(0, detailWidth - 3 - visibleWidth(line)));
+			return `${theme.fg("border", "│")} ${line}${padding}${theme.fg("border", "│")}`;
+		}),
+		theme.fg("border", `╰${"─".repeat(detailWidth - 2)}╯`),
+	];
+	const body = wide
+		? Array.from({ length: Math.max(options.length, panel.length) }, (_, row) => {
+			const left = options[row] ?? "";
+			return `${left}${" ".repeat(Math.max(0, leftWidth - visibleWidth(left)) + 3)}${panel[row] ?? ""}`;
+		})
+		: [...options, "", ...panel];
+	const position = detail.length > detail.height
+		? theme.fg("dim", `详情 ${detail.offset + 1}-${Math.min(detail.length, detail.offset + detail.height)}/${detail.length}`)
+		: "";
+	return ["", ...titleLines, "", ...body, ...extraLines, ...wrapTextWithAnsi(position, width), ...noticeLines, ...hintLines, ""];
+}
+
+function pageDetail(data: string, detail: DetailPanelState): boolean {
+	if (!matchesKey(data, Key.pageUp) && !matchesKey(data, Key.pageDown)) return false;
+	const step = matchesKey(data, Key.pageUp) ? -detail.height : detail.height;
+	detail.offset = Math.max(0, Math.min(detail.offset + step, detail.length - detail.height));
+	return true;
+}
 
 function askQuestion(
 	ctx: ExtensionContext,
@@ -76,7 +159,7 @@ function askQuestion(
 	question: DevAskQuestion,
 	backable: boolean,
 ): Promise<string | undefined> {
-	const choices: Static<typeof OptionSchema>[] = [
+	const choices: QuestionChoice[] = [
 		...question.options,
 		{ label: CUSTOM_CHOICE, description: "输入自己的答案，不使用上述选项。" },
 	];
@@ -94,77 +177,225 @@ function askQuestion(
 				noMatch: (text) => theme.fg("warning", text),
 			},
 		);
-		let detailOffset = 0;
-		let detailHeight = 1;
-		let detailLength = 0;
-		const previews = new Map<number, Markdown>();
+		const detail: DetailPanelState = { offset: 0, height: 1, length: 0, previews: new Map() };
 		selectList.onSelect = (item) => done(choices[Number(item.value)]!.label);
 		selectList.onCancel = () => done(undefined);
 		selectList.onSelectionChange = () => {
-			detailOffset = 0;
+			detail.offset = 0;
 		};
 
 		return {
 			render(width) {
 				const wide = width >= 80;
 				const leftWidth = wide ? Math.min(32, Math.floor(width * 0.35)) : width;
-				const detailWidth = wide ? width - leftWidth - 3 : width;
-				const innerWidth = Math.max(1, detailWidth - 4);
-				const titleLines = wrapTextWithAnsi(title, width).map((line) => theme.fg("accent", line));
-				const hintLines = wrapTextWithAnsi("↑↓ 导航 • Enter 选择 • Esc 取消 • PgUp/PgDn 翻阅详情", width)
-					.map((line) => theme.fg("dim", line));
 				const options = selectList.render(leftWidth);
 				const index = Number(selectList.getSelectedItem()!.value);
-				const choice = choices[index]!;
-				const content = [
-					...wrapTextWithAnsi(choice.label, innerWidth).map((line) => theme.fg("accent", line)),
-					"",
-					...wrapTextWithAnsi(choice.description, innerWidth).map((line) => theme.fg("text", line)),
-				];
-				if (choice.preview) {
-					let preview = previews.get(index);
-					if (!preview) {
-						preview = new Markdown(choice.preview, 0, 0, getMarkdownTheme());
-						previews.set(index, preview);
-					}
-					content.push("", ...preview.render(innerWidth));
-				}
-				detailLength = content.length;
-				detailHeight = Math.max(1, tui.terminal.rows - titleLines.length - hintLines.length - 6
-					- (wide ? 0 : options.length + 1));
-				detailOffset = Math.max(0, Math.min(detailOffset, detailLength - detailHeight));
-				const details = content.slice(detailOffset, detailOffset + detailHeight);
-				const panel = detailWidth < 4 ? details : [
-					theme.fg("border", `╭${"─".repeat(detailWidth - 2)}╮`),
-					...details.map((line) => {
-						const padding = " ".repeat(Math.max(0, detailWidth - 3 - visibleWidth(line)));
-						return `${theme.fg("border", "│")} ${line}${padding}${theme.fg("border", "│")}`;
-					}),
-					theme.fg("border", `╰${"─".repeat(detailWidth - 2)}╯`),
-				];
-				const body = wide
-					? Array.from({ length: Math.max(options.length, panel.length) }, (_, row) => {
-						const left = options[row] ?? "";
-						return `${left}${" ".repeat(leftWidth - visibleWidth(left) + 3)}${panel[row] ?? ""}`;
-					})
-					: [...options, "", ...panel];
-				const position = detailLength > detailHeight
-					? theme.fg("dim", `详情 ${detailOffset + 1}-${Math.min(detailLength, detailOffset + detailHeight)}/${detailLength}`)
-					: "";
-				return ["", ...titleLines, "", ...body, ...wrapTextWithAnsi(position, width), ...hintLines, ""];
+				return renderQuestionLayout(
+					width,
+					tui.terminal.rows,
+					theme,
+					title,
+					"↑↓ 导航 • Enter 选择 • Esc 取消 • PgUp/PgDn 翻阅详情",
+					options,
+					index,
+					choices[index]!,
+					detail,
+				);
 			},
 			invalidate() {
 				selectList.invalidate();
-				previews.clear();
+				detail.previews.clear();
 			},
 			handleInput(data) {
-				if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) {
-					const step = matchesKey(data, Key.pageUp) ? -detailHeight : detailHeight;
-					detailOffset = Math.max(0, Math.min(detailOffset + step, detailLength - detailHeight));
-				} else {
+				if (!pageDetail(data, detail)) {
 					selectList.handleInput(data);
 				}
 				tui.requestRender();
+			},
+		};
+	});
+}
+
+type MultiOutcome =
+	| { kind: "cancel" }
+	| { kind: "back" }
+	| { kind: "submit"; selected: string[] };
+
+interface MultiRow {
+	kind: "back" | "option" | "custom";
+	choice: QuestionChoice;
+}
+
+function askMultiQuestion(
+	ctx: ExtensionContext,
+	title: string,
+	question: DevAskQuestion,
+	backable: boolean,
+	initialSelected?: string[],
+): Promise<MultiOutcome> {
+	const rows: MultiRow[] = [
+		...question.options.map((choice): MultiRow => ({ kind: "option", choice })),
+		{ kind: "custom", choice: { label: CUSTOM_CHOICE, description: "在当前界面直接输入补充内容，可与预设选项合并多选。" } },
+	];
+	if (backable) {
+		rows.unshift({ kind: "back", choice: { label: BACK_OPTION_TEXT, description: "返回上一题并重新作答。" } });
+	}
+
+	const checked = new Set<number>();
+	let initialCustom = "";
+	if (initialSelected) {
+		const optionIndexByLabel = new Map<string, number>();
+		rows.forEach((row, index) => {
+			if (row.kind === "option") optionIndexByLabel.set(row.choice.label, index);
+		});
+		const customParts: string[] = [];
+		for (const item of initialSelected) {
+			const idx = optionIndexByLabel.get(item);
+			if (idx !== undefined) checked.add(idx);
+			else customParts.push(item);
+		}
+		initialCustom = customParts.join("、");
+	}
+
+	return ctx.ui.custom<MultiOutcome>((tui, theme, _kb, done) => {
+		let focused = 0;
+		let customChecked = initialCustom.trim().length > 0;
+		let notice = "";
+		const detail: DetailPanelState = { offset: 0, height: 1, length: 0, previews: new Map() };
+		const input = new Input({
+			prompt: "",
+			placeholder: "直接输入自定义内容（与已勾选选项合并提交）",
+			placeholderStyle: (text) => theme.fg("dim", text),
+		});
+		if (initialCustom) input.setValue(initialCustom);
+
+		const collectSelected = (): string[] => {
+			const selected: string[] = [];
+			rows.forEach((row, index) => {
+				if (row.kind === "option" && checked.has(index)) selected.push(row.choice.label);
+			});
+			const customText = input.getValue().trim();
+			if (customChecked && customText.length > 0) selected.push(customText);
+			return selected;
+		};
+
+		const moveFocus = (delta: number) => {
+			focused = (focused + delta + rows.length) % rows.length;
+			detail.offset = 0;
+			notice = "";
+		};
+
+		const isCustomFocused = () => rows[focused]!.kind === "custom";
+
+		return {
+			render(width) {
+				const wide = width >= 80;
+				const leftWidth = wide ? Math.min(32, Math.floor(width * 0.35)) : width;
+				const customEditing = isCustomFocused();
+				input.focused = customEditing;
+
+				const optionLines = rows.map((row, index) => {
+					const active = index === focused;
+					const pointer = active ? theme.fg("accent", "→ ") : "  ";
+					if (row.kind === "back") {
+						const text = active ? theme.fg("accent", row.choice.label) : row.choice.label;
+						return truncateToWidth(`${pointer}${text}`, leftWidth, "…");
+					}
+					const isChecked = row.kind === "option" ? checked.has(index) : customChecked;
+					const box = isChecked ? theme.fg("accent", CHECKED_BOX) : theme.fg("muted", UNCHECKED_BOX);
+					const rawLabel = row.kind === "custom" && input.getValue().trim().length > 0
+						? input.getValue().trim()
+						: row.choice.label;
+					const styledLabel = active ? theme.fg("accent", rawLabel) : rawLabel;
+					return truncateToWidth(`${pointer}${box} ${styledLabel}`, leftWidth, "…");
+				});
+
+				const extraLines: string[] = [];
+				if (customEditing) {
+					const prefix = theme.fg("accent", "✎ 自定义输入: ");
+					const inputWidth = Math.max(8, width - visibleWidth(prefix));
+					const renderedInput = input.render(inputWidth)[0] ?? "";
+					extraLines.push("", `${prefix}${renderedInput}`);
+				}
+
+				const hint = customEditing
+					? "直接输入内容 • ↑↓ 切换选项 • Enter 确认提交 • Esc 取消 • PgUp/PgDn 翻阅详情"
+					: "↑↓ 导航 • Space 勾选/取消 • Enter 确认提交 • Esc 取消 • PgUp/PgDn 翻阅详情";
+
+				return renderQuestionLayout(
+					width,
+					tui.terminal.rows,
+					theme,
+					title,
+					hint,
+					optionLines,
+					focused,
+					rows[focused]!.choice,
+					detail,
+					extraLines,
+					notice || undefined,
+				);
+			},
+			invalidate() {
+				input.invalidate();
+				detail.previews.clear();
+			},
+			handleInput(data) {
+				if (pageDetail(data, detail)) {
+					tui.requestRender();
+					return;
+				}
+				if (matchesKey(data, Key.escape)) {
+					done({ kind: "cancel" });
+					return;
+				}
+				if (matchesKey(data, Key.up)) {
+					moveFocus(-1);
+					tui.requestRender();
+					return;
+				}
+				if (matchesKey(data, Key.down)) {
+					moveFocus(1);
+					tui.requestRender();
+					return;
+				}
+
+				const row = rows[focused]!;
+				if (matchesKey(data, Key.enter)) {
+					if (row.kind === "back") {
+						done({ kind: "back" });
+						return;
+					}
+					const selected = collectSelected();
+					if (selected.length === 0) {
+						notice = "请至少选择一项（按 Space 勾选选项，或输入自定义内容）。";
+						tui.requestRender();
+						return;
+					}
+					done({ kind: "submit", selected });
+					return;
+				}
+
+				if (row.kind === "custom") {
+					if (matchesKey(data, Key.space) && input.getValue().length === 0) {
+						customChecked = false;
+						notice = "";
+						tui.requestRender();
+						return;
+					}
+					input.handleInput(data);
+					customChecked = input.getValue().trim().length > 0;
+					notice = "";
+					tui.requestRender();
+					return;
+				}
+
+				if (row.kind === "option" && matchesKey(data, Key.space)) {
+					if (checked.has(focused)) checked.delete(focused);
+					else checked.add(focused);
+					notice = "";
+					tui.requestRender();
+				}
 			},
 		};
 	});
@@ -175,11 +406,27 @@ export async function runQuestionnaire(
 	ctx: ExtensionContext,
 	questions: DevAskQuestion[],
 ): Promise<DevAskDetails> {
-	const chosen = new Map<number, string>();
+	const chosen = new Map<number, { answer: string; selected?: string[] }>();
 
 	for (let i = 0; i < questions.length; ) {
 		const question = questions[i]!;
-		const title = `不确定项 ${i + 1}/${questions.length}｜${question.header}\n${question.question}`;
+		const modeTag = question.multiSelect ? "（多选）" : "";
+		const title = `不确定项 ${i + 1}/${questions.length}｜${question.header}${modeTag}\n${question.question}`;
+
+		if (question.multiSelect) {
+			const outcome = await askMultiQuestion(ctx, title, question, i > 0, chosen.get(i)?.selected);
+			if (outcome.kind === "cancel") {
+				return { answers: buildAnswers(questions, chosen), cancelled: true };
+			}
+			if (outcome.kind === "back") {
+				i -= 1;
+				continue;
+			}
+			chosen.set(i, { answer: outcome.selected.join("、"), selected: outcome.selected });
+			i += 1;
+			continue;
+		}
+
 		const picked = await askQuestion(ctx, title, question, i > 0);
 
 		if (picked === undefined) {
@@ -192,23 +439,30 @@ export async function runQuestionnaire(
 		if (picked === CUSTOM_CHOICE) {
 			const typed = await uiInput(ctx, `自己的答案（${i + 1}/${questions.length}）`, "直接输入你的答案", true);
 			if (typed === undefined) continue;
-			chosen.set(i, typed.trim());
+			chosen.set(i, { answer: typed.trim() });
 			i += 1;
 			continue;
 		}
-		chosen.set(i, picked);
+		chosen.set(i, { answer: picked });
 		i += 1;
 	}
 
 	return { answers: buildAnswers(questions, chosen), cancelled: false };
 }
 
-function buildAnswers(questions: DevAskQuestion[], chosen: Map<number, string>): AskAnswer[] {
-	return questions.map((question, index) => ({
-		header: question.header,
-		question: question.question,
-		answer: chosen.get(index) ?? null,
-	}));
+function buildAnswers(
+	questions: DevAskQuestion[],
+	chosen: Map<number, { answer: string; selected?: string[] }>,
+): AskAnswer[] {
+	return questions.map((question, index) => {
+		const entry = chosen.get(index);
+		if (!entry) {
+			return { header: question.header, question: question.question, answer: null };
+		}
+		return entry.selected
+			? { header: question.header, question: question.question, answer: entry.answer, selected: entry.selected }
+			: { header: question.header, question: question.question, answer: entry.answer };
+	});
 }
 
 function formatResult(answers: AskAnswer[], cancelled: boolean): string {
@@ -238,7 +492,7 @@ const devAskTool = defineTool({
 	name: DEV_ASK_TOOL_NAME,
 	label: "Dev Ask",
 	description: DEV_ASK_DESCRIPTION,
-	promptSnippet: "向用户提结构化问题，用于需求澄清、方案取舍与 grilling 分轮追问（每题 2-4 个选项，题数不限）",
+	promptSnippet: "向用户提结构化问题，用于需求澄清、方案取舍与 grilling 分轮追问（支持单选与 multiSelect 多选，每题 2-4 个选项，题数不限）",
 	promptGuidelines: [
 		"需要用户做关键决策时直接使用 dev_ask；能查到的事实先自己查，已回答的问题不要重复提问。",
 		"grilling 中强烈推荐每轮直接调用 dev_ask 问完当前 frontier，等待答案后再问依赖这些答案的问题，不通过 codemode 调用。",
