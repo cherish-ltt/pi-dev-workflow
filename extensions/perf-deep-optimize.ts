@@ -82,9 +82,18 @@ export interface PerfPreferences {
 	depth: string;
 }
 
-/** 根据选项 label 匹配对应详情说明，拼出「选项 — 说明」；自定义输入原样保留。 */
+const RECOMMENDED_SUFFIX_RE = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu;
+
+function normalizeOptionLabel(label: string): string {
+	return label.trim().replace(RECOMMENDED_SUFFIX_RE, "");
+}
+
+/** 根据选项 label 匹配对应详情说明（兼容宿主剥离「（推荐）」后缀的返回值），拼出「选项 — 说明」；自定义输入原样保留。 */
 function formatPreference(question: DevAskQuestion, answer: string): string {
-	const matched = question.options.find((opt) => opt.label === answer);
+	const normalized = normalizeOptionLabel(answer);
+	const matched = question.options.find(
+		(opt) => opt.label === answer || normalizeOptionLabel(opt.label) === normalized,
+	);
 	return matched ? `${matched.label} — ${matched.description}` : answer;
 }
 

@@ -127,7 +127,8 @@ test("perf-deep-optimize loads latest deep-optimize and task-report-generator on
 				sessionManager: { getEntries: () => entries },
 				ui: {
 					notify() {},
-					custom: createCustomQueue(["性能与内存平衡（推荐）", "仅优化内部实现（推荐）"]),
+					// 模拟剥离「（推荐）」后缀的返回值，确保仍能匹配到完整详情说明
+					custom: createCustomQueue(["性能与内存平衡", "仅优化内部实现"]),
 				},
 			});
 			return messages;
@@ -135,11 +136,15 @@ test("perf-deep-optimize loads latest deep-optimize and task-report-generator on
 
 		const cancelled = await run("已取消\n[PERF-OPT:CANCELLED]");
 		assert.equal(cancelled.length, 1);
+		assert.ok(cancelled[0].includes("性能与内存平衡（推荐） — 兼顾速度提升与内存控制，不明显增加内存占用。"));
+		assert.ok(cancelled[0].includes("仅优化内部实现（推荐） — 严格保持 Public API 与输入/输出数据格式兼容，只优化内部算法与结构。"));
 		assert.ok(!cancelled[0].includes(deepMarker), "must not load deep-optimize before approval");
 		assert.ok(!cancelled[0].includes(reportMarker), "must not load task-report-generator before approval");
 
 		const approved = await run("边界汇总\n[PERF-OPT:APPROVED]");
 		assert.equal(approved.length, 2);
+		assert.ok(approved[1].includes("性能与内存平衡（推荐） — 兼顾速度提升与内存控制，不明显增加内存占用。"));
+		assert.ok(approved[1].includes("仅优化内部实现（推荐） — 严格保持 Public API 与输入/输出数据格式兼容，只优化内部算法与结构。"));
 		assert.ok(approved[1].includes(deepMarker), "must load latest deep-optimize after approval");
 		assert.ok(approved[1].includes(reportMarker), "must load latest task-report-generator after approval");
 		assert.ok(approved[1].includes("边界汇总"));
