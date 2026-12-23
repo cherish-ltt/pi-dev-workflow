@@ -64,7 +64,6 @@ pi-package/
 │   ├── grill-me-agent.ts            # /grill、/grill-resume 与 /prd 命令 + 运行时
 │   ├── perf-deep-optimize.ts        # 深度性能优化（/perf-deep-optimize：三步边界确认 + deep-optimize 技能）
 │   ├── pre-check.ts                 # 意图校验（/dev-pre-check + 共享的 confirmIntent / 只读探查规则）
-│   ├── review-detect.ts             # 自动审查意图检测
 │   ├── session-utils.ts             # 项目探测、验收标准、轮询等待
 │   ├── turn-reminders.ts            # 每轮动态上下文提醒（Todo 状态快照 + 模糊内容 dev_ask 澄清）
 │   └── ui-helpers.ts                # TUI 组件构建器（Select/Confirm/Input）
@@ -369,18 +368,11 @@ PRD 模板包含：Problem Statement、Solution、User Stories、Implementation 
 
 - 感谢 [rpiv-ask-user-question](https://github.com/juicesharp/rpiv-ask-user-question) 提供结构化问卷和选项预览的设计参考；本包内置 `dev_ask`，无需为类似功能额外安装该插件。
 
-## 自动审查
+## 代码审查（review-html）
 
-当用户输入包含 `review`/`审查`/`审阅` 且同时包含 `code`/`代码`/`diff`/`commit`/`html` 等关键词时，会自动弹出模式选择：
+输入 `/skill:review-html`（或 `/review-diff`、`/review-commit` 模板）即可在当前代理中运行代码审查；审查结果以交互式 HTML 报告形式写入 `.pi-dev-output/pi-review/html/` 目录。
 
-| # | 模式 | 行为 |
-|---|------|------|
-| **1** | 开始审查（阻塞，等待结果） | 在当前代理中运行审查，等待交互式 HTML 报告生成 |
-| **2** / Esc | 不是审查（放行给主代理） | 不启动审查，原消息交给当前 AI 处理 |
-
-也支持直接输入 `/skill:review-html` 触发审查。审查结果以交互式 HTML 报告形式写入 `.pi-dev-output/pi-review/html/` 目录。
-
-需要审查完整功能分支或版本累计改动时，输入 `/skill:review-html 基准引用：v0.12.0`，或在自动审查请求中明确“审查代码，基准引用：main”。基准可为一个本地 branch、tag 或 commit，目标固定为当前 HEAD。技能使用唯一 merge-base 到固定 HEAD 的净 diff，报告记录输入引用、实际 SHA、文件清单以及未纳入的未提交改动；不会自动 fetch、切换分支或按最近提交数猜测范围。无净变更时明确报告空结果，无效引用或不唯一的共同祖先则停止并提示；原有未提交改动、最近 N 个 commit 和显式全库审查仍可使用。
+需要审查完整功能分支或版本累计改动时，输入 `/skill:review-html 基准引用：v0.12.0`。基准可为一个本地 branch、tag 或 commit，目标固定为当前 HEAD。技能使用唯一 merge-base 到固定 HEAD 的净 diff，报告记录输入引用、实际 SHA、文件清单以及未纳入的未提交改动；不会自动 fetch、切换分支或按最近提交数猜测范围。无净变更时明确报告空结果，无效引用或不唯一的共同祖先则停止并提示；原有未提交改动、最近 N 个 commit 和显式全库审查仍可使用。
 
 详细报告中，每条已有问题提供“复制为 Markdown”按钮，可用鼠标或键盘操作，保留该条的路径、分类/重要程度、描述及已有位置、证据和建议。浏览器允许剪贴板写入时才提示成功；不支持或拒绝写入时显示同一份可选中文本，供手工复制。简洁摘要或没有独立问题的报告不增加复制按钮；复制不会补全缺失信息或自动创建 Issue。
 
@@ -437,9 +429,6 @@ A: 使用 `Ctrl+Shift+←` 返回上一题（在选项列表和自定义输入�
 
 **Q: 自定义输入框中的键位有哪些？**
 A: `Enter` 确认提交，`Esc` 取消返回选项列表，`Ctrl+Shift+←` 返回上一题，`Ctrl+Shift+→` 跳过输入并继续，方向键 `←`/`→` 用于移动光标编辑已有文本。
-
-**Q: 自动审查可以关闭吗？**
-A: 检测到审查意图时选择"2. 不是审查"即可放行原消息给当前代理。如果需要完全关闭，可以在 `extensions/review-detect.ts` 中移除 `pi.on("input")` 的审查拦截逻辑。
 
 **Q: Git 命令需要子代理吗？**
 A: 不需要。Git 命令均直接通过 pi 的内置执行器运行 git，包括仅暂存的 `/git-commit-staged` 与 `/git-commit-staged-push`，结果会出现在当前会话中。

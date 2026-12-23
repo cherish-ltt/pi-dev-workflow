@@ -6,7 +6,7 @@
  * 覆盖：
  *   1. 子代理基础设施已删除
  *   2. dev 命令：4 个命令、参数即任务、意图识别复用 pre-check、读取 prompt-check 技能、不再绑定 Grill/PRD
- *   3. 自动审查检测独立为 review-detect.ts
+ *   3. 自动审查拦截扩展 review-detect.ts 已彻底移除
  *   4. git 命令直接执行，不再委派给子代理
  *   5. /grill 与 /prd 是独立命令
  *   6. UI 组件与输出目录约定
@@ -100,17 +100,12 @@ for (const cmd of ["dev-doc", "dev-perf", "dev-style", "dev-security", "dev-chor
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  3. 自动审查检测独立为 review-detect.ts
+//  3. 自动审查拦截扩展 review-detect.ts 已移除
 // ═══════════════════════════════════════════════════════════════
 
 console.log("\n📋 review-detect.ts\n");
 
-assertExists("extensions/review-detect.ts", "自动审查检测独立成扩展");
-assertNotIncludes("extensions/review-detect.ts", "./sub-agents", "不再引入 sub-agents");
-assertIncludes("extensions/review-detect.ts", 'pi.on("input"', "拦截带审查意图的输入");
-assertIncludes("extensions/review-detect.ts", 'event.source === "extension"', "过滤扩展注入消息，防止递归");
-assertIncludes("extensions/review-detect.ts", "expandPromptTemplates: true", "skill 命令展开执行");
-assertIncludes("extensions/review-detect.ts", '"pi-review"', "自动审查仍查找 pi-review/ 输出目录");
+assertNotExists("extensions/review-detect.ts", "已移除自动审查意图拦截扩展 review-detect.ts");
 
 // ═══════════════════════════════════════════════════════════════
 //  4. Git 命令直接执行，不再委派给子代理
@@ -198,7 +193,6 @@ assertIncludes("extensions/pre-check.ts", "const PRE_CHECK_MAX_WAIT_MS = 30 * 60
 assertIncludes("extensions/pre-check.ts", "const PRE_CHECK_TIMEOUT_MS = 20 * 60_000", "空闲阶段等待上限为 20 分钟");
 assertIncludes("extensions/pre-check.ts", "setTimeout(resolve, 500)", "意图识别轮询间隔为 500ms");
 assertIncludes("extensions/session-utils.ts", "intervalMs = 500", "pollFor 默认轮询间隔为 500ms");
-assertIncludes("extensions/review-detect.ts", "setTimeout(r, 500)", "审查报告轮询间隔为 500ms");
 assertIncludes("extensions/pre-check.ts", "export async function waitForRestatement", "改用可感知忙碌状态的等待循环并导出供复用");
 assertNotIncludes("extensions/pre-check.ts", "import { pollFor", "不再用 pollFor 的绝对超时等复述");
 assertNotIncludes("extensions/pre-check.ts", "./dev-prompts", "不依赖 /dev-* 命令实现");
