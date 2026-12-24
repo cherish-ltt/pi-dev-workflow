@@ -295,7 +295,8 @@ test("initial and navigated details only contain the highlighted option; ASCII a
 		assert.ok(!second.includes("| input |"));
 		component.handleInput(down);
 		const custom = render(component, 120);
-		assert.ok(custom.includes("输入自己的答案"));
+		assert.ok(custom.includes("直接输入自己的答案"));
+		assert.ok(custom.includes("自定义输入:"));
 		assert.ok(!custom.includes("乙的独有说明"));
 		component.handleInput(up);
 		component.handleInput(enter);
@@ -388,7 +389,7 @@ test("moving from a preview option to a plain option leaves no stale preview", a
 	}]);
 });
 
-test("back navigation, custom answers and cancellation retain questionnaire semantics", async () => {
+test("back navigation, inline custom answers and cancellation retain questionnaire semantics", async () => {
 	const { result } = await ask([question, { ...question, header: "第二题" }], [
 		(component) => { render(component, 100); component.handleInput(enter); },
 		(component) => {
@@ -398,8 +399,18 @@ test("back navigation, custom answers and cancellation retain questionnaire sema
 			component.handleInput(enter);
 		},
 		(component) => { component.handleInput(down); component.handleInput(enter); },
-		(component) => { component.handleInput(up); component.handleInput(enter); },
-		"  自定义答案  ",
+		(component) => {
+			component.handleInput(up); // 环绕到末尾「自己输入」
+			const customFocused = render(component, 100);
+			assert.ok(customFocused.includes("自定义输入:"));
+			// 空内容按 Enter 不跳转也不提交，提示用户输入
+			component.handleInput(enter);
+			assert.ok(render(component, 100).includes("请输入自定义内容"));
+			// 在当前页面直接行内输入并提交（无二次弹窗）
+			for (const ch of "  自定义答案  ") component.handleInput(ch);
+			assert.ok(render(component, 100).includes("自定义答案"));
+			component.handleInput(enter);
+		},
 	]);
 	assert.deepEqual(result.details.answers.map(({ answer }) => answer), ["方案乙", "自定义答案"]);
 	assert.equal(result.details.cancelled, false);
@@ -410,6 +421,40 @@ test("back navigation, custom answers and cancellation retain questionnaire sema
 	assert.equal(cancelled.result.details.cancelled, true);
 	assert.deepEqual(cancelled.result.details.answers.map(({ answer }) => answer), ["方案甲", null]);
 	assert.ok(cancelled.result.content[0].text.includes("不代表用户同意推荐项"));
+});
+
+test("single-select inline custom input preserves answer on back navigation and fits narrow terminals", async () => {
+	const { result } = await ask([question, { ...question, header: "第二题" }], [
+		// 第一题使用行内自定义输入
+		(component) => {
+			component.handleInput(down); // 方案乙
+			component.handleInput(down); // 自己输入
+			for (const ch of "自定义初稿") component.handleInput(ch);
+			for (const width of [10, 20, 40, 80, 120]) {
+				render(component, width);
+			}
+			component.handleInput(enter);
+		},
+		// 第二题返回上一题
+		(component) => {
+			component.handleInput(enter);
+		},
+		// 回到第一题时应保留刚才的自定义输入，并可继续编辑提交
+		(component) => {
+			assert.ok(render(component, 100).includes("自定义初稿"));
+			component.handleInput(down); // 方案乙
+			component.handleInput(down); // 自己输入
+			for (const ch of "终版") component.handleInput(ch);
+			component.handleInput(enter);
+		},
+		// 第二题选方案甲
+		(component) => {
+			component.handleInput(down); // 方案甲
+			component.handleInput(enter);
+		},
+	]);
+	assert.equal(result.details.cancelled, false);
+	assert.deepEqual(result.details.answers.map(({ answer }) => answer), ["自定义初稿终版", "方案甲"]);
 });
 
 test("non-interactive sessions still report that no question was shown", async () => {

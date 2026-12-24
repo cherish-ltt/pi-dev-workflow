@@ -9,8 +9,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defineTool, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "@earendil-works/pi-ai";
-import { Input, Key, Markdown, SelectList, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { BACK_OPTION_TEXT, uiInput } from "./ui-helpers";
+import { Input, Key, Markdown, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { BACK_OPTION_TEXT } from "./ui-helpers";
 
 export const DEV_ASK_TOOL_NAME = "dev_ask";
 
@@ -71,7 +71,7 @@ const DEV_ASK_DESCRIPTION = `默认可用的结构化提问工具，用于需求
 - 每轮只询问前置条件已明确、当前可回答的问题，题数不限，一次调用问完；等待答案后再组织依赖这些答案的下一轮，不要提前猜测。
 - 在 grilling 技能指导下强烈推荐直接调用 dev_ask：每轮把设计树当前 frontier 的问题一起提交，收到答案后重算 frontier，再开展下一轮。
 - 每题给 ${MIN_OPTIONS}-${MAX_OPTIONS} 个选项，每个选项都有 label（1-5 个词）和 description（含义或取舍）。单选时选项互斥，多个选项可同时成立时设 multiSelect: true。推荐项放第一个，在 label 末尾加「（推荐）」。
-- 不要自行添加自定义输入或返回选项，界面会自动提供；用户可在任一题选「${CUSTOM_CHOICE}」自由作答（多选模式下支持直接行内输入并与预设选项合并提交），按 Esc 可放弃提问。
+- 不要自行添加自定义输入或返回选项，界面会自动提供；用户可在任一题选「${CUSTOM_CHOICE}」直接在当前界面行内输入自由作答（多选模式下可与预设选项合并提交），按 Esc 可放弃提问。
 - 详情区只显示当前高亮选项的 description 和可选 preview，并自动换行。对比布局、结构图、代码或配置时可提供 Markdown preview；ASCII 图和代码用代码块保留对齐，普通偏好问题不必提供预览。
 - 答案表示用户对所问决策的选择，不等于授权执行未被要求的操作；未作答不等于同意推荐项。当前会话没有交互界面时改用文字说明待决问题。
 - 工具仅供模型直接调用，不通过 codemode 或其他工具间接调用。`;
@@ -153,64 +153,144 @@ function pageDetail(data: string, detail: DetailPanelState): boolean {
 	return true;
 }
 
+function renderInlineCustomInput(
+	width: number,
+	theme: ExtensionContext["ui"]["theme"],
+	input: Input,
+): string[] {
+	const prefix = theme.fg("accent", "✎ 自定义输入: ");
+	const prefixWidth = visibleWidth(prefix);
+	if (width <= prefixWidth + 4) {
+		const renderedInput = input.render(Math.max(1, width))[0] ?? "";
+		return ["", truncateToWidth(renderedInput, width, "")];
+	}
+	const inputWidth = Math.max(1, width - prefixWidth);
+	const renderedInput = input.render(inputWidth)[0] ?? "";
+	return ["", truncateToWidth(`${prefix}${renderedInput}`, width, "")];
+}
+
 function askQuestion(
 	ctx: ExtensionContext,
 	title: string,
 	question: DevAskQuestion,
 	backable: boolean,
+	initialAnswer?: string,
 ): Promise<string | undefined> {
-	const choices: QuestionChoice[] = [
-		...question.options,
-		{ label: CUSTOM_CHOICE, description: "输入自己的答案，不使用上述选项。" },
+	const rows: QuestionRow[] = [
+		...question.options.map((choice): QuestionRow => ({ kind: "option", choice })),
+		{ kind: "custom", choice: { label: CUSTOM_CHOICE, description: "在当前界面直接输入自己的答案，不使用上述选项。" } },
 	];
-	if (backable) choices.unshift({ label: BACK_OPTION_TEXT, description: "返回上一题并重新作答。" });
+	if (backable) {
+		rows.unshift({ kind: "back", choice: { label: BACK_OPTION_TEXT, description: "返回上一题并重新作答。" } });
+	}
+
+	const optionLabels = new Set(question.options.map((option) => option.label));
+	const initialCustom = initialAnswer && !optionLabels.has(initialAnswer) ? initialAnswer : "";
 
 	return ctx.ui.custom<string | undefined>((tui, theme, _kb, done) => {
-		const selectList = new SelectList(
-			choices.map((choice, index) => ({ value: String(index), label: choice.label })),
-			choices.length,
-			{
-				selectedPrefix: (text) => theme.fg("accent", text),
-				selectedText: (text) => theme.fg("accent", text),
-				description: (text) => theme.fg("muted", text),
-				scrollInfo: (text) => theme.fg("dim", text),
-				noMatch: (text) => theme.fg("warning", text),
-			},
-		);
+		let focused = 0;
+		let notice = "";
 		const detail: DetailPanelState = { offset: 0, height: 1, length: 0, previews: new Map() };
-		selectList.onSelect = (item) => done(choices[Number(item.value)]!.label);
-		selectList.onCancel = () => done(undefined);
-		selectList.onSelectionChange = () => {
+		const input = new Input({
+			prompt: "",
+			placeholder: "直接输入你的答案，按 Enter 提交",
+			placeholderStyle: (text) => theme.fg("dim", text),
+		});
+		if (initialCustom) input.setValue(initialCustom);
+
+		const moveFocus = (delta: number) => {
+			focused = (focused + delta + rows.length) % rows.length;
 			detail.offset = 0;
+			notice = "";
 		};
+
+		const isCustomFocused = () => rows[focused]!.kind === "custom";
 
 		return {
 			render(width) {
 				const wide = width >= 80;
 				const leftWidth = wide ? Math.min(32, Math.floor(width * 0.35)) : width;
-				const options = selectList.render(leftWidth);
-				const index = Number(selectList.getSelectedItem()!.value);
+				const customEditing = isCustomFocused();
+				input.focused = customEditing;
+
+				const optionLines = rows.map((row, index) => {
+					const active = index === focused;
+					const pointer = active ? theme.fg("accent", "→ ") : "  ";
+					const rawLabel = row.kind === "custom" && input.getValue().trim().length > 0
+						? input.getValue().trim()
+						: row.choice.label;
+					const styledLabel = active ? theme.fg("accent", rawLabel) : rawLabel;
+					return truncateToWidth(`${pointer}${styledLabel}`, leftWidth, "…");
+				});
+
+				const extraLines = customEditing ? renderInlineCustomInput(width, theme, input) : [];
+				const hint = customEditing
+					? "直接输入内容 • ↑↓ 切换选项 • Enter 确认提交 • Esc 取消 • PgUp/PgDn 翻阅详情"
+					: "↑↓ 导航 • Enter 选择 • Esc 取消 • PgUp/PgDn 翻阅详情";
+
 				return renderQuestionLayout(
 					width,
 					tui.terminal.rows,
 					theme,
 					title,
-					"↑↓ 导航 • Enter 选择 • Esc 取消 • PgUp/PgDn 翻阅详情",
-					options,
-					index,
-					choices[index]!,
+					hint,
+					optionLines,
+					focused,
+					rows[focused]!.choice,
 					detail,
+					extraLines,
+					notice || undefined,
 				);
 			},
 			invalidate() {
-				selectList.invalidate();
+				input.invalidate();
 				detail.previews.clear();
 			},
 			handleInput(data) {
-				if (!pageDetail(data, detail)) {
-					selectList.handleInput(data);
+				if (pageDetail(data, detail)) {
+					tui.requestRender();
+					return;
 				}
-				tui.requestRender();
+				if (matchesKey(data, Key.escape)) {
+					done(undefined);
+					return;
+				}
+				if (matchesKey(data, Key.up)) {
+					moveFocus(-1);
+					tui.requestRender();
+					return;
+				}
+				if (matchesKey(data, Key.down)) {
+					moveFocus(1);
+					tui.requestRender();
+					return;
+				}
+
+				const row = rows[focused]!;
+				if (matchesKey(data, Key.enter)) {
+					if (row.kind === "back") {
+						done(BACK_OPTION_TEXT);
+						return;
+					}
+					if (row.kind === "custom") {
+						const customText = input.getValue().trim();
+						if (customText.length === 0) {
+							notice = "请输入自定义内容，或按 ↑↓ 选择预设选项。";
+							tui.requestRender();
+							return;
+						}
+						done(customText);
+						return;
+					}
+					done(row.choice.label);
+					return;
+				}
+
+				if (row.kind === "custom") {
+					input.handleInput(data);
+					notice = "";
+					tui.requestRender();
+				}
 			},
 		};
 	});
@@ -221,7 +301,7 @@ type MultiOutcome =
 	| { kind: "back" }
 	| { kind: "submit"; selected: string[] };
 
-interface MultiRow {
+interface QuestionRow {
 	kind: "back" | "option" | "custom";
 	choice: QuestionChoice;
 }
@@ -233,8 +313,8 @@ function askMultiQuestion(
 	backable: boolean,
 	initialSelected?: string[],
 ): Promise<MultiOutcome> {
-	const rows: MultiRow[] = [
-		...question.options.map((choice): MultiRow => ({ kind: "option", choice })),
+	const rows: QuestionRow[] = [
+		...question.options.map((choice): QuestionRow => ({ kind: "option", choice })),
 		{ kind: "custom", choice: { label: CUSTOM_CHOICE, description: "在当前界面直接输入补充内容，可与预设选项合并多选。" } },
 	];
 	if (backable) {
@@ -310,13 +390,7 @@ function askMultiQuestion(
 					return truncateToWidth(`${pointer}${box} ${styledLabel}`, leftWidth, "…");
 				});
 
-				const extraLines: string[] = [];
-				if (customEditing) {
-					const prefix = theme.fg("accent", "✎ 自定义输入: ");
-					const inputWidth = Math.max(8, width - visibleWidth(prefix));
-					const renderedInput = input.render(inputWidth)[0] ?? "";
-					extraLines.push("", `${prefix}${renderedInput}`);
-				}
+				const extraLines = customEditing ? renderInlineCustomInput(width, theme, input) : [];
 
 				const hint = customEditing
 					? "直接输入内容 • ↑↓ 切换选项 • Enter 确认提交 • Esc 取消 • PgUp/PgDn 翻阅详情"
@@ -427,20 +501,13 @@ export async function runQuestionnaire(
 			continue;
 		}
 
-		const picked = await askQuestion(ctx, title, question, i > 0);
+		const picked = await askQuestion(ctx, title, question, i > 0, chosen.get(i)?.answer);
 
 		if (picked === undefined) {
 			return { answers: buildAnswers(questions, chosen), cancelled: true };
 		}
 		if (picked === BACK_OPTION_TEXT) {
 			i -= 1;
-			continue;
-		}
-		if (picked === CUSTOM_CHOICE) {
-			const typed = await uiInput(ctx, `自己的答案（${i + 1}/${questions.length}）`, "直接输入你的答案", true);
-			if (typed === undefined) continue;
-			chosen.set(i, { answer: typed.trim() });
-			i += 1;
 			continue;
 		}
 		chosen.set(i, { answer: picked });
