@@ -171,6 +171,7 @@ assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"sol-decision-counc
 assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"commander-pua-booster\")", "激励版包装阶段读取 commander-pua-booster 技能");
 assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"task-report-generator\")", "执行阶段读取交付报告技能");
 assertIncludes("extensions/pre-check.ts", "display: false", "技能全文通过隐藏消息（display: false）送达模型");
+assertIncludes("extensions/pre-check.ts", "buildHiddenSkillGuard", "隐藏式技能提示词附加主题相关性与防篡改自检声明");
 assertIncludes("extensions/pre-check.ts", "ctx.newSession(", "激励版支持原地开启新会话");
 assertIncludes("extensions/pre-check.ts", "OPT_COUNCIL_YES", "支持可选举行太阳议会");
 assertIncludes("extensions/pre-check.ts", "OPT_MODE_BOOSTED", "支持普通版与激励版执行模式选择");
