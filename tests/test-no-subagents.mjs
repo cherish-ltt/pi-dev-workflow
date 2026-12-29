@@ -169,6 +169,11 @@ assertIncludes("extensions/pre-check.ts", "export function readBundledSkill", "�
 assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"prompt-check\")", "复述提示词读取 prompt-check 技能");
 assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"sol-decision-council\")", "复述提示词读取太阳议会技能");
 assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"task-report-generator\")", "执行提示词读取交付报告技能");
+assertIncludes("extensions/pre-check.ts", "readBundledSkill(\"commander-pua-booster\")", "激励版执行提示词读取 commander-pua-booster 技能");
+assertIncludes("extensions/pre-check.ts", "1. 普通版", "确认阶段前提供普通版模式选项");
+assertIncludes("extensions/pre-check.ts", "2. 激励版", "确认阶段前提供激励版模式选项");
+assertIncludes("extensions/pre-check.ts", "ctx.newSession(", "激励版通过 ctx.newSession 原地开启新会话");
+assertIncludes("extensions/pre-check.ts", "newCtx.sendUserMessage(", "激励版通过 withSession 的 newCtx.sendUserMessage 触发开工");
 assertIncludes("extensions/pre-check.ts", "[SOL-COUNCIL:APPROVED]", "太阳议会模式识别确认开工标记");
 assertIncludes("extensions/pre-check.ts", "[SOL-COUNCIL:SAVED]", "太阳议会模式识别仅保存方案标记");
 assertIncludes("extensions/pre-check.ts", "[SOL-COUNCIL:CANCELLED]", "太阳议会模式识别取消标记");
@@ -258,6 +263,7 @@ assertNotExists("skills/grilling/", "移除 grilling 技能");
 assertNotExists("skills/karpathy-guidelines/", "移除 karpathy-guidelines 技能");
 assertNotExists("skills/to-prd/", "移除 to-prd 技能");
 assertExists("skills/blackbox-test/SKILL.md", "提供 blackbox-test 技能");
+assertExists("skills/commander-pua-booster/SKILL.md", "提供 commander-pua-booster 技能");
 assertExists("skills/deep-optimize/SKILL.md", "提供 deep-optimize 技能");
 assertExists("skills/issue-to-pr/SKILL.md", "提供 issue-to-pr 技能");
 assertExists("skills/pr-review-merge/SKILL.md", "提供 pr-review-merge 技能");
@@ -286,6 +292,7 @@ assertNotIncludes("README.md", "grill-with-docs", "README 不再介绍已删除�
 assertNotIncludes("README.md", "to-prd", "README 不再介绍 to-prd");
 assertNotIncludes("README.md", "karpathy-guidelines", "README 不再介绍 karpathy-guidelines");
 assertIncludes("README.md", "**blackbox-test**", "README 收录 blackbox-test");
+assertIncludes("README.md", "**commander-pua-booster**", "README 收录 commander-pua-booster");
 assertIncludes("README.md", "**deep-optimize**", "README 收录 deep-optimize");
 assertIncludes("README.md", "**issue-to-pr**", "README 收录 issue-to-pr");
 assertIncludes("README.md", "**pr-review-merge**", "README 收录 pr-review-merge");

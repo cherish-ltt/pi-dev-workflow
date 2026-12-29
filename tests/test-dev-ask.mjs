@@ -147,6 +147,7 @@ test("pre-check council outcome and errors never manage the active tool list", a
 		const command = extensions.extensions[0].commands.get("dev-pre-check");
 		const messages = [];
 		const entries = [];
+		let customCall = 0;
 		extensions.runtime.getActiveTools = () => assert.fail("pre-check must not inspect active tools");
 		extensions.runtime.setActiveTools = () => assert.fail("pre-check must not change active tools");
 		extensions.runtime.sendUserMessage = (content) => {
@@ -160,7 +161,10 @@ test("pre-check council outcome and errors never manage the active tool list", a
 			sessionManager: { getEntries: () => entries },
 			ui: {
 				notify() {},
-				custom: () => item.decision instanceof Error ? Promise.reject(item.decision) : Promise.resolve(item.decision),
+				custom: () => {
+					if (customCall++ === 0) return Promise.resolve("1. 普通版");
+					return item.decision instanceof Error ? Promise.reject(item.decision) : Promise.resolve(item.decision);
+				},
 			},
 		};
 		if (item.rejects) {
@@ -182,6 +186,8 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 			path.join(temp, "skills", "task-report-generator"), { recursive: true });
 		cpSync(path.join(root, "skills", "sol-decision-council"),
 			path.join(temp, "skills", "sol-decision-council"), { recursive: true });
+		cpSync(path.join(root, "skills", "commander-pua-booster"),
+			path.join(temp, "skills", "commander-pua-booster"), { recursive: true });
 		mkdirSync(path.join(temp, "skills", "prompt-check"), { recursive: true });
 		const skill = path.join(temp, "skills", "prompt-check", "SKILL.md");
 		const councilSkill = path.join(temp, "skills", "sol-decision-council", "SKILL.md");
@@ -204,6 +210,7 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 		const run = async (name, decision) => {
 			const messages = [];
 			const entries = [];
+			let customCall = 0;
 			const reply = name === "dev-pre-check"
 				? `已复述\n${decision ? "[SOL-COUNCIL:APPROVED]" : "[SOL-COUNCIL:CANCELLED]"}`
 				: "已复述";
@@ -217,7 +224,13 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 				hasUI: true,
 				isIdle: () => true,
 				sessionManager: { getEntries: () => entries },
-				ui: { notify() {}, custom: () => Promise.resolve(decision) },
+				ui: {
+					notify() {},
+					custom: () => {
+						if (name === "dev-pre-check" && customCall++ === 0) return Promise.resolve("1. 普通版");
+						return Promise.resolve(decision);
+					},
+				},
 			});
 			return messages;
 		};
@@ -264,7 +277,7 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 			hasUI: true,
 			isIdle: () => true,
 			sessionManager: { getEntries: () => missingReportEntries },
-			ui: { notify() {}, custom: () => Promise.resolve("是 — 意图正确，开始执行") },
+			ui: { notify() {}, custom: () => Promise.resolve("1. 普通版") },
 		}), /ENOENT/);
 		assert.equal(missingReportMessages.length, 1,
 			"a missing report skill must stop before sending the execution prompt");
@@ -272,8 +285,203 @@ test("dev commands load the bundled prompt-check and task-report-generator skill
 		rmSync(skill);
 		let sent = false;
 		extensions.runtime.sendUserMessage = () => { sent = true; };
-		await assert.rejects(commandFor("dev-pre-check").handler("测试任务", { hasUI: true, ui: { notify() {} } }), /ENOENT/);
+		await assert.rejects(commandFor("dev-pre-check").handler("测试任务", {
+			hasUI: true,
+			ui: { notify() {}, custom: () => Promise.resolve("1. 普通版") },
+		}), /ENOENT/);
 		assert.equal(sent, false, "a missing prompt-check skill must stop before sending the task");
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
+});
+
+test("dev-pre-check mode selection supports standard, booster with in-place newSession, cancellation and missing booster skill", async () => {
+	const temp = mkdtempSync(path.join(tmpdir(), "pi-pre-check-booster-"));
+	try {
+		cpSync(path.join(root, "extensions"), path.join(temp, "extensions"), { recursive: true });
+		mkdirSync(path.join(temp, "skills"), { recursive: true });
+		for (const name of ["prompt-check", "sol-decision-council", "task-report-generator", "commander-pua-booster"]) {
+			cpSync(path.join(root, "skills", name), path.join(temp, "skills", name), { recursive: true });
+		}
+		const boosterSkillPath = path.join(temp, "skills", "commander-pua-booster", "SKILL.md");
+		const boosterOriginal = readFileSync(boosterSkillPath, "utf8");
+		const boosterMarker = "booster skill hot-reload marker";
+		writeFileSync(boosterSkillPath, `${boosterOriginal}\n${boosterMarker}\n`);
+
+		const extensions = await loadExtensions([path.join(temp, "extensions/pre-check.ts")], temp);
+		assert.deepEqual(extensions.errors, []);
+		const command = extensions.extensions[0].commands.get("dev-pre-check");
+
+		// 1. 用户 Esc 取消模式选择：干净退出，不发送任何消息，不开启新会话
+		{
+			const messages = [];
+			const notices = [];
+			let newSessionCalled = false;
+			extensions.runtime.sendUserMessage = (content) => messages.push(content);
+			await command.handler("实现新功能", {
+				hasUI: true,
+				isIdle: () => true,
+				sessionManager: { getEntries: () => [], getSessionFile: () => "/tmp/s1.jsonl" },
+				newSession: async () => {
+					newSessionCalled = true;
+					return { cancelled: false };
+				},
+				ui: {
+					notify: (msg, level) => notices.push({ msg, level }),
+					custom: () => Promise.resolve(undefined),
+				},
+			});
+			assert.equal(messages.length, 0);
+			assert.equal(newSessionCalled, false);
+			assert.ok(notices.some((n) => n.msg.includes("已取消")));
+		}
+
+		// 2. 激励版确认开工：调用 newSession + withSession(newCtx) 内发送激励版提示词，且旧 pi.sendUserMessage 不再被调用
+		{
+			const oldMessages = [];
+			const newSessionMessages = [];
+			const newSessionNotices = [];
+			const entries = [];
+			let runtimeDisposed = false;
+			let capturedParentSession;
+			extensions.runtime.sendUserMessage = (content) => {
+				if (runtimeDisposed) throw new Error("old runtime already torn down");
+				oldMessages.push(content);
+				entries.push({
+					type: "message",
+					timestamp: new Date(Date.now() + 1).toISOString(),
+					message: { role: "assistant", content: [{ type: "text", text: "终版蓝图内容\n[SOL-COUNCIL:APPROVED]" }] },
+				});
+			};
+			await command.handler("重构核心调度器", {
+				hasUI: true,
+				isIdle: () => true,
+				sessionManager: { getEntries: () => entries, getSessionFile: () => "/tmp/parent-session.jsonl" },
+				newSession: async (options) => {
+					capturedParentSession = options?.parentSession;
+					runtimeDisposed = true;
+					await options?.withSession?.({
+						sendUserMessage: async (content) => {
+							newSessionMessages.push(content);
+						},
+						ui: {
+							notify: (msg, level) => newSessionNotices.push({ msg, level }),
+						},
+					});
+					return { cancelled: false };
+				},
+				ui: {
+					notify() {},
+					custom: () => Promise.resolve("2. 激励版"),
+				},
+			});
+			assert.equal(oldMessages.length, 1, "old runtime must only receive the pre-check council prompt");
+			assert.ok(!oldMessages[0].includes(boosterMarker), "booster skill must not load before approval");
+			assert.equal(capturedParentSession, "/tmp/parent-session.jsonl");
+			assert.equal(newSessionMessages.length, 1, "newCtx.sendUserMessage must be called exactly once");
+			assert.ok(newSessionMessages[0].includes("重构核心调度器"));
+			assert.ok(newSessionMessages[0].includes("终版蓝图内容"));
+			assert.ok(newSessionMessages[0].includes(boosterMarker));
+			assert.ok(newSessionMessages[0].includes("dev_todo"));
+			assert.ok(newSessionMessages[0].includes("task-report-generator"));
+			assert.ok(newSessionNotices.some((n) => n.msg.includes("激励版新会话")));
+		}
+
+		// 3. 激励版但仅保存方案（SAVED）或取消（CANCELLED）：不触发 newSession，不执行开工
+		for (const marker of ["[SOL-COUNCIL:SAVED]", "[SOL-COUNCIL:CANCELLED]"]) {
+			const oldMessages = [];
+			const entries = [];
+			let newSessionCalled = false;
+			extensions.runtime.sendUserMessage = (content) => {
+				oldMessages.push(content);
+				entries.push({
+					type: "message",
+					timestamp: new Date(Date.now() + 1).toISOString(),
+					message: { role: "assistant", content: [{ type: "text", text: `蓝图处理\n${marker}` }] },
+				});
+			};
+			await command.handler("需求 X", {
+				hasUI: true,
+				isIdle: () => true,
+				sessionManager: { getEntries: () => entries, getSessionFile: () => "/tmp/s2.jsonl" },
+				newSession: async () => {
+					newSessionCalled = true;
+					return { cancelled: false };
+				},
+				ui: {
+					notify() {},
+					custom: () => Promise.resolve("2. 激励版"),
+				},
+			});
+			assert.equal(oldMessages.length, 1);
+			assert.equal(newSessionCalled, false, `${marker} must not trigger newSession`);
+		}
+
+		// 4. newSession 返回 { cancelled: true }：显式告警，不调用旧 pi.sendUserMessage
+		{
+			const oldMessages = [];
+			const notices = [];
+			const entries = [];
+			let newSessionCalled = false;
+			extensions.runtime.sendUserMessage = (content) => {
+				oldMessages.push(content);
+				entries.push({
+					type: "message",
+					timestamp: new Date(Date.now() + 1).toISOString(),
+					message: { role: "assistant", content: [{ type: "text", text: "终版蓝图\n[SOL-COUNCIL:APPROVED]" }] },
+				});
+			};
+			await command.handler("需求 Y", {
+				hasUI: true,
+				isIdle: () => true,
+				sessionManager: { getEntries: () => entries, getSessionFile: () => "/tmp/s3.jsonl" },
+				newSession: async () => {
+					newSessionCalled = true;
+					return { cancelled: true };
+				},
+				ui: {
+					notify: (msg, level) => notices.push({ msg, level }),
+					custom: () => Promise.resolve("2. 激励版"),
+				},
+			});
+			assert.equal(newSessionCalled, true);
+			assert.equal(oldMessages.length, 1, "must not fall back to old runtime sendUserMessage on cancelled newSession");
+			assert.ok(notices.some((n) => n.level === "warning" && n.msg.includes("新会话创建被取消")));
+		}
+
+		// 5. commander-pua-booster 技能缺失时显式报错，且不调用 newSession
+		{
+			rmSync(boosterSkillPath);
+			const oldMessages = [];
+			const entries = [];
+			let newSessionCalled = false;
+			extensions.runtime.sendUserMessage = (content) => {
+				oldMessages.push(content);
+				entries.push({
+					type: "message",
+					timestamp: new Date(Date.now() + 1).toISOString(),
+					message: { role: "assistant", content: [{ type: "text", text: "终版蓝图\n[SOL-COUNCIL:APPROVED]" }] },
+				});
+			};
+			await assert.rejects(
+				command.handler("需求 Z", {
+					hasUI: true,
+					isIdle: () => true,
+					sessionManager: { getEntries: () => entries, getSessionFile: () => "/tmp/s4.jsonl" },
+					newSession: async () => {
+						newSessionCalled = true;
+						return { cancelled: false };
+					},
+					ui: {
+						notify() {},
+						custom: () => Promise.resolve("2. 激励版"),
+					},
+				}),
+				/ENOENT/,
+			);
+			assert.equal(oldMessages.length, 1);
+			assert.equal(newSessionCalled, false, "missing booster skill must fail before calling newSession");
+		}
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}

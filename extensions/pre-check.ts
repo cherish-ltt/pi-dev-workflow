@@ -5,14 +5,18 @@
  *
  * 流程：
  *   1. 取用户原始 prompt（命令参数，缺省则弹输入框）
- *   2. 组合提示词 =「用户原始 prompt」+ 每次读取的 prompt-check 与 sol-decision-council
+ *   2. 弹出执行模式选择（1. 普通版 / 2. 激励版），支持 Esc 取消
+ *   3. 组合提示词 =「用户原始 prompt」+ 每次读取的 prompt-check 与 sol-decision-council
  *      技能指导，无条件强制走太阳议会多轮提案与终版蓝图签署，
  *      并把本轮任务意图改成「只做意图理解，不产生任何实质改动」
- *   3. 使用默认可用的 dev_ask 工具完成多轮提案问答与终版蓝图签署
- *   4. 等待代理给出带签署标记的结果（代理空闲 + 本轮新增的 assistant 文本）
- *   5. 按签署标记处理：确认开工 → 发送带 task-report-generator 的执行提示词；
- *      仅保存方案 / 取消 → 结束；未识别标记或未取到结果 → 重试或取消
- *   6. 执行提示词 =「原始 prompt + 已确认的终版蓝图 + task-report-generator 技能指导」
+ *   4. 使用默认可用的 dev_ask 工具完成多轮提案问答与终版蓝图签署
+ *   5. 等待代理给出带签署标记的结果（代理空闲 + 本轮新增的 assistant 文本）
+ *   6. 按签署标记与执行模式处理：
+ *      - 仅保存方案 / 取消 → 结束，不开启新会话、不执行开工
+ *      - 确认开工 + 普通版 → 在当前会话发送带 task-report-generator 的执行提示词
+ *      - 确认开工 + 激励版 → 组装带 commander-pua-booster 与 task-report-generator 的激励版
+ *        执行提示词，调用 ctx.newSession() 原地开启新会话并在 withSession(newCtx) 内发送
+ *      - 未识别标记或未取到结果 → 重试或取消
  *
  * 补全排序：命令名补全的模糊分数在同前缀命令之间相同，同分回落到扩展文件顺序，
  * 所以本扩展在 session_start 时包装一层补全 provider，将优先命令（/dev-pre-check、/perf-deep-optimize）提到最前。
@@ -121,6 +125,33 @@ export function buildExecutionPrompt(originalPrompt: string, intent: string): st
 		...TODO_DISCIPLINE_LINES,
 		"- 执行前若仍需澄清，先向我提问，不要臆测。",
 		"- 完成并验证后，严格按上面的 task-report-generator 技能输出最终报告。",
+	].join("\n");
+}
+
+/** 组装激励版执行提示词：原始 prompt + 已确认意图 + commander-pua-booster 技能 + 交付报告技能。 */
+export function buildBoosterExecutionPrompt(originalPrompt: string, intent: string): string {
+	return [
+		"[execute:booster] 意图已确认，新会话激励版开工",
+		"",
+		"## commander-pua-booster 技能指导（开工前自我激励与高标准执行约束）",
+		readBundledSkill("commander-pua-booster"),
+		"",
+		"## 用户原始 prompt（原文，权威需求）",
+		originalPrompt,
+		"",
+		"## 已由用户确认的任务意图",
+		intent,
+		"",
+		"## task-report-generator 技能指导（最终交付报告格式）",
+		readBundledSkill("task-report-generator"),
+		"",
+		"## 要求",
+		"- 你现在处于全新空会话中，请直接依据上述用户原始 prompt 与已确认任务意图立即开始执行。",
+		"- 开工前先按上面的 commander-pua-booster 技能规范进行内部自我激励与质量标尺对齐，拉满执行严谨度与边界验证标准，同时严格遵守防造假底线与事实零污染红线（严禁将激励/舞台话术写入代码注释、README、Commit 或面向用户的最终交付报告）。",
+		"- 以上已确认意图是本任务的权威前提；与你的理解冲突时，以该意图为准。",
+		...TODO_DISCIPLINE_LINES,
+		"- 执行前若仍需澄清，先向我提问，不要臆测。",
+		"- 完成并验证后，恢复客观冷静的工程师口吻，严格按上面的 task-report-generator 技能输出最终报告。",
 	].join("\n");
 }
 
@@ -276,6 +307,28 @@ async function confirmCouncilIntent(
 
 // ── 流程 ─────────────────────────────────────────────────────
 
+export type PreCheckExecutionMode = "standard" | "booster";
+
+export const OPT_MODE_STANDARD = "1. 普通版";
+export const OPT_MODE_BOOSTER = "2. 激励版";
+
+async function selectExecutionMode(ctx: ExtensionCommandContext): Promise<PreCheckExecutionMode | undefined> {
+	const choice = await uiSelect(ctx, "选择 /dev-pre-check 确认开工后的执行模式", [
+		{
+			label: OPT_MODE_STANDARD,
+			description: "确认后在当前会话直接发送组装后的执行提示词",
+		},
+		{
+			label: OPT_MODE_BOOSTER,
+			description: "确认后结合 commander-pua-booster 技能，原地开启新会话立即开工",
+		},
+	]);
+
+	if (choice === OPT_MODE_STANDARD) return "standard";
+	if (choice === OPT_MODE_BOOSTER) return "booster";
+	return undefined;
+}
+
 async function runPreCheck(
 	pi: ExtensionAPI,
 	ctx: ExtensionCommandContext,
@@ -299,6 +352,12 @@ async function runPreCheck(
 		if (!originalPrompt) return;
 	}
 
+	const mode = await selectExecutionMode(ctx);
+	if (!mode) {
+		ctx.ui.notify("已取消，未执行任何改动", "info");
+		return;
+	}
+
 	const outcome = await confirmCouncilIntent(originalPrompt, ctx, pi);
 	if (!outcome || outcome.status === "cancelled") {
 		ctx.ui.notify("已取消，未执行任何改动", "info");
@@ -309,8 +368,33 @@ async function runPreCheck(
 		return;
 	}
 
-	pi.sendUserMessage(buildExecutionPrompt(originalPrompt, outcome.intent), { deliverAs: "followUp" });
-	ctx.ui.notify("终版蓝图已确认，开始执行", "info");
+	if (mode === "standard") {
+		pi.sendUserMessage(buildExecutionPrompt(originalPrompt, outcome.intent), { deliverAs: "followUp" });
+		ctx.ui.notify("终版蓝图已确认，开始执行", "info");
+		return;
+	}
+
+	// 激励版先组装提示词（确保内置技能文件存在），再原地切换全新会话
+	const boosterPrompt = buildBoosterExecutionPrompt(originalPrompt, outcome.intent);
+	if (typeof ctx.newSession !== "function") {
+		ctx.ui.notify("当前运行时不支持原地开启新会话（缺少 ctx.newSession），已停止执行", "error");
+		return;
+	}
+
+	const parentSession = ctx.sessionManager.getSessionFile?.();
+	// ctx.newSession() 会 teardownCurrent 并使旧 ExtensionRuntime 失效；
+	// 必须在 withSession(newCtx) 内通过新会话上下文发送消息，严禁再调用旧 pi.sendUserMessage。
+	const result = await ctx.newSession({
+		parentSession,
+		withSession: async (newCtx) => {
+			await newCtx.sendUserMessage(boosterPrompt);
+			newCtx.ui.notify("终版蓝图已确认，已开启激励版新会话并开始执行", "info");
+		},
+	});
+
+	if (result.cancelled) {
+		ctx.ui.notify("新会话创建被取消，未发送激励版执行提示词", "warning");
+	}
 }
 
 // ── 补全优先排序 ─────────────────────────────────────────────

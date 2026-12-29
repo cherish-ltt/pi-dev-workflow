@@ -283,7 +283,7 @@ test("workflow execution prompts and APPEND_SYSTEM reinforce todo discipline", a
 		hasUI: true,
 		isIdle: () => true,
 		sessionManager: { getEntries: () => preEntries },
-		ui: { notify() {}, custom: () => Promise.resolve("是 — 意图正确，开始执行") },
+		ui: { notify() {}, custom: () => Promise.resolve("1. 普通版") },
 	});
 	assert.equal(preMessages.length, 2);
 	assert.ok(preMessages[1].includes("dev_todo"));
