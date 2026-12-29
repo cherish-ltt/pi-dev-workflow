@@ -37,6 +37,8 @@ pi-package/
 ├── skills/
 │   ├── blackbox-test/
 │   │   └── SKILL.md                 # 全面黑盒测试并提交已确认的问题
+│   ├── commander-pua-booster/
+│   │   └── SKILL.md                 # 激励版开工 Prompt 二次包装规范
 │   ├── deep-optimize/
 │   │   └── SKILL.md                 # 极限性能优化与代码库精简
 │   ├── issue-to-pr/
@@ -149,27 +151,27 @@ pi-package/
 
 ### 流程
 
-1. **组合提示词** — 复述阶段拼 `用户原始 prompt` + 每次从包内读取的 `skills/prompt-check/SKILL.md` 与 `skills/sol-decision-council/SKILL.md`（太阳议会无条件强制启用，不依赖触发词）；终版蓝图签署「确认开工」后，执行提示词再拼上 `skills/task-report-generator/SKILL.md`。任一文件缺失或无法读取时停止，不会进入执行
-2. **先探索再复述** — 复述前要求用 read / grep / glob 等只读工具确认真实代码（入口文件、现有实现、相关测试、项目约定）；不臆测路径、接口签名与既有行为，未发现的概念要说明检索范围，且不做与需求无关的全库通读
-3. **只分析不执行** — 签署确认前禁止修改/创建/删除文件，禁止运行有副作用的命令（安装、构建、测试、git 写操作），禁止调用写入类工具（write、edit、bash 写操作），禁止输出代码/补丁；但允许输出太阳议会要求的提案、选项与终版蓝图
-4. **太阳议会多轮提案** — 使用默认可用的 `dev_ask` 工具（`exposure: model-only`），模型按依赖分层的多轮提案问答把关键决策交给用户拍板：每题 2~5 个可行选项、推荐项置顶、附自由输入；每题都带说明，并白送一个「✎ 自己输入…」可自由作答，后续题目可选「← 返回上一步」重答，Esc 放弃（未作答的问题仍是开放问题，不代表同意推荐项）。从代码里查得到的自己查，不拿琐事打扰你
-   选项详情只展示当前高亮项的说明和可选 `preview`，说明自动换行；宽界面左右分栏，窄界面上下排列。`preview` 支持 Markdown，ASCII 结构图、代码和配置可用代码块保留缩进与对齐。详情过长时用 PgUp/PgDn 翻页阅读。
+1. **Step 1：只读探索与初版意图识别（`prompt-check`）** — 通过 pi 隐藏消息（`display: false` + `deliverAs: "nextTurn"`）将包内 `skills/prompt-check/SKILL.md` 送达模型，用户界面只展示精简指令与原始 prompt；AI 先用只读工具探查代码库，对不确定内容主动调用 `dev_ask` 澄清，输出初版意图复述报告（不改文件、不跑副作用命令）。
+2. **Step 2：意图确认 → 选择是否进入太阳议会**
+   - **2a. 意图确认**：通过扩展命令界面 `uiSelect` 完成确认循环（`是 — 意图正确` / `是 + 补充` / `否 — 补充后重新分析` / `取消`）。
+   - **2b. 是否进入太阳议会**：确认通过后弹出选择：
+     - **举行太阳议会**：和 AI 深度研讨方案（多轮实测对比、逐项由你拍板，并签署终版蓝图后再决定开工或仅保存）。
+     - **不举行太阳议会**：跳过深度研讨，直接基于当前已确认的意图进入执行模式选择。
+     - 按 Esc 取消则干净退出，不执行任何改动。
+3. **Step 3：太阳议会深度研讨（仅选择「举行太阳议会」时进入）** — 通过隐藏消息注入包内 `skills/sol-decision-council/SKILL.md`，结合原始 prompt 与已确认的初版意图进行多轮提案问答与终版蓝图签署（AI 使用 `dev_ask` 逐轮确认）：
+   - 签署「确认开工」（`[SOL-COUNCIL:APPROVED]`）→ 拿到太阳议会终版方案，进入 Step 4；
+   - 选择「仅保存方案」（`[SOL-COUNCIL:SAVED]`）或「取消」（`[SOL-COUNCIL:CANCELLED]`）→ 直接结束，不进入 Step 4、不开新会话、不执行开工。
+4. **Step 4：选择执行模式（普通版 / 激励版）** — 拿到「已确认意图」或「太阳议会终版方案」后弹出模式选择（Esc 取消干净退出）：
+   - **1. 普通版**：留在当前会话，通过隐藏消息注入 `skills/task-report-generator/SKILL.md`，发送精简执行提示词（含原始 prompt、已确认意图/方案与 todo 纪律）立即开工。
+   - **2. 激励版**：
+     1. 先在当前会话通过隐藏消息注入包内 `skills/commander-pua-booster/SKILL.md`，让 AI 结合已探查的项目上下文与已确认意图/方案，将其二次包装为一份完整、自包含、可直接开工的激励版 prompt（只生成、不执行；未取到结果提供「重试 / 取消」）；
+     2. 拿到包装结果后自动调用 `ctx.newSession({ parentSession, withSession })` 原地开启全新空会话，在 `withSession(newCtx)` 内通过隐藏消息注入 `task-report-generator` 与 todo 纪律，并发送 AI 生成的包装版 prompt 立即开工（新会话界面清爽且不含 `commander-pua-booster/SKILL.md` 原文）。
 
-5. **输出复述与终版蓝图** — 代理先按 `prompt-check` 格式给出已核实的现状（相关文件）、重新复述的需求、目标与验收、不确定之处及一句话概括，再按 `sol-decision-council` 完成多轮提案并汇总《终版执行蓝图》
-6. **终版蓝图签署** — 通过 `dev_ask` 提供以下入口：
-
-   | 选择 | 行为 |
-   |---|---|
-   | 确认开工 | 代理输出确认标记并停止 → 扩展跳过命令界面确认，直接发送「原始 prompt + 已确认的终版蓝图 + 交付报告技能」开始真正的工作 |
-   | 微调决策 | 指出需要调整的条目，仅针对修改点及受影响的下游项重新确认 |
-   | 仅保存方案 | 不改项目代码，询问保存路径并归档完整蓝图后结束，不进入执行 |
-   | 自定义输入 | 取消任务、暂缓执行或补充额外约束等 |
-
-7. **开始工作** — 已签署的终版蓝图作为权威前提一并发给代理，与其理解冲突时以该蓝图为准
+> 任一内置技能文件缺失时均会显式报错并停止，不会静默降级。
 
 ### 最终报告
 
-执行提示词附带每次读取的 `skills/task-report-generator/SKILL.md`，要求代理完成并验证后按「结果与验证 / 前后行为对比 / 自我 Review / 重述与预测」输出报告；未实测的环节必须标为预期。复述阶段不读取该技能。
+执行阶段通过隐藏消息注入每次热读取的 `skills/task-report-generator/SKILL.md`，要求代理完成并验证后按「结果与验证 / 前后行为对比 / 自我 Review / 重述与预测」输出报告；未实测的环节必须标为预期。复述阶段不读取该技能。
 
 ### 补全优先排序
 
@@ -354,6 +356,7 @@ PRD 模板包含：Problem Statement、Solution、User Stories、Implementation 
 | Skill | 来源 | 说明 |
 |---|---|---|
 | **blackbox-test** | 自制 | 全面黑盒测试，补充功能测试、冒烟测试及性能压力测试，确认缺陷并提交 Issue |
+| **commander-pua-booster** | 自制 | 激励版开工 Prompt 二次包装规范，供 `/dev-pre-check` 激励版在当前会话生成完整自包含开工 prompt |
 | **deep-optimize** | 自制 | 深度性能优化与代码库精简，在独立分支按实测基线推进渐进式重构 |
 | **issue-to-pr** | 自制 | 从 Git 平台 Issue 出发修复缺陷并创建 Pull Request |
 | **pr-review-merge** | 自制 | 按风险审查 PR、最小复现、验证修复、检查 CI 并合并 |
@@ -407,7 +410,7 @@ pi install git:github.com/cherish-ltt/pi-dev-workflow
 A: 0 个。任务原文就是命令参数（如 `/dev-feat 实现邮箱密码登录接口`），不带参数时才弹一次必填输入框；语言、测试命令、lint 命令等由项目探测自动补齐。
 
 **Q: dev 命令与 `/dev-pre-check` 是什么关系？**
-A: 两者通过 `extensions/pre-check.ts` 的 `confirmIntent` 共用 `prompt-check` 技能，但 dev 命令自行组装提示词（身份职责 + 默认验收标准）并由命令界面确认意图；`/dev-pre-check` 走太阳议会模式（无条件加载 `sol-decision-council`，多轮提案 + 终版蓝图签署确认开工后才执行）。可单独用 `/dev-pre-check` 校验任意任务，也可直接用 `/dev-feat` 等命令一步到位。
+A: 两者通过 `extensions/pre-check.ts` 的 `confirmIntent` 共用 `prompt-check` 技能，但 dev 命令保持原有行为自行组装提示词（身份职责 + 默认验收标准）并由命令界面确认意图；`/dev-pre-check` 先完成意图确认，再由用户可选决定是否举行太阳议会以及选择普通版或激励版（AI 二次包装并自动原地切新会话开工），同时通过隐藏消息（`display: false`）注入技能全文保持界面清爽。可单独用 `/dev-pre-check` 校验任意任务，也可直接用 `/dev-feat` 等命令一步到位。
 
 **Q: 验收标准会覆盖我自己写的吗？**
 A: 不会。提示词里的验收标准段明确写明「任务描述中另有明确验收标准时，以任务描述为准」，默认条目只是收尾基线。
