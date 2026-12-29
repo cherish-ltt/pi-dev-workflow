@@ -21,5 +21,6 @@
 ## 🔗 Commit History
 
 ```
-cabc65b feat(pre-check): 太阳议会改为可选，激励版支持 AI 二次包装切新会话并改用隐藏式 skill 注入
+c7f6268 feat(pre-check): 太阳议会改为可选，激励版支持 AI 二次包装切新会话并改用隐藏式 skill 注入
+e3b08cc feat(pre-check): 增加激励版执行模式并内置 commander-pua-booster 技能
 ```
