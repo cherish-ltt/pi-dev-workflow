@@ -269,13 +269,19 @@ test("workflow execution prompts and APPEND_SYSTEM reinforce todo discipline", a
 
 	// 验证 /dev-pre-check 确认开工后发送的执行提示词包含 todo 防遗忘纪律
 	const preMessages = [];
+	const preHiddenMessages = [];
 	const preEntries = [];
+	let preDialogIdx = 0;
+	const preDialogs = ["是 — 意图正确，开始执行", "不举行太阳议会", "1. 普通版"];
+	extensions.runtime.sendMessage = (message, options) => {
+		preHiddenMessages.push({ message, options });
+	};
 	extensions.runtime.sendUserMessage = (content) => {
 		preMessages.push(content);
 		preEntries.push({
 			type: "message",
 			timestamp: new Date(Date.now() + 1).toISOString(),
-			message: { role: "assistant", content: [{ type: "text", text: "蓝图\n[SOL-COUNCIL:APPROVED]" }] },
+			message: { role: "assistant", content: [{ type: "text", text: "初版意图复述" }] },
 		});
 	};
 	await findCmd("dev-pre-check").handler("实现功能 A", {
@@ -283,9 +289,10 @@ test("workflow execution prompts and APPEND_SYSTEM reinforce todo discipline", a
 		hasUI: true,
 		isIdle: () => true,
 		sessionManager: { getEntries: () => preEntries },
-		ui: { notify() {}, custom: () => Promise.resolve("1. 普通版") },
+		ui: { notify() {}, custom: () => Promise.resolve(preDialogs[preDialogIdx++]) },
 	});
 	assert.equal(preMessages.length, 2);
+	assert.equal(preHiddenMessages.length, 2);
 	assert.ok(preMessages[1].includes("dev_todo"));
 	assert.ok(preMessages[1].includes("不要只在首个 prompt 维护"));
 	assert.ok(preMessages[1].includes("调整任务方向"));

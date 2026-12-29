@@ -1,39 +1,45 @@
 /**
  * Pre-Check Extension
  *
- * 提供 `/dev-pre-check` 命令：在真正执行任务前插入一道「意图校验」闸门。
+ * 提供 `/dev-pre-check` 命令：在真正执行任务前插入 4 步「意图校验 → 太阳议会（可选）→ 执行模式选择」闭环。
  *
  * 流程：
- *   1. 取用户原始 prompt（命令参数，缺省则弹输入框）
- *   2. 弹出执行模式选择（1. 普通版 / 2. 激励版），支持 Esc 取消
- *   3. 组合提示词 =「用户原始 prompt」+ 每次读取的 prompt-check 与 sol-decision-council
- *      技能指导，无条件强制走太阳议会多轮提案与终版蓝图签署，
- *      并把本轮任务意图改成「只做意图理解，不产生任何实质改动」
- *   4. 使用默认可用的 dev_ask 工具完成多轮提案问答与终版蓝图签署
- *   5. 等待代理给出带签署标记的结果（代理空闲 + 本轮新增的 assistant 文本）
- *   6. 按签署标记与执行模式处理：
- *      - 仅保存方案 / 取消 → 结束，不开启新会话、不执行开工
- *      - 确认开工 + 普通版 → 在当前会话发送带 task-report-generator 的执行提示词
- *      - 确认开工 + 激励版 → 组装带 commander-pua-booster 与 task-report-generator 的激励版
- *        执行提示词，调用 ctx.newSession() 原地开启新会话并在 withSession(newCtx) 内发送
- *      - 未识别标记或未取到结果 → 重试或取消
+ *   1. Step 1：取用户原始 prompt（命令参数，缺省则弹输入框），通过隐藏消息注入 `prompt-check` 技能指导，
+ *      让 AI 只读探索项目并用 `dev_ask` 澄清不确定之处，输出初版意图复述（不改文件、不跑副作用命令）。
+ *   2. Step 2：
+ *      - 2a. 通过命令界面 `uiSelect` 完成意图确认循环（复用 `confirmIntent`）
+ *      - 2b. 意图确认通过后，弹窗选择是否进入太阳议会（举行太阳议会 / 不举行太阳议会；Esc 取消干净退出）
+ *   3. Step 3（仅 Step 2b 选择「举行太阳议会」时进入）：
+ *      通过隐藏消息注入 `sol-decision-council` 技能指导，携带原始 prompt 与已确认意图完成多轮提案问答与终版蓝图签署；
+ *      `[SOL-COUNCIL:APPROVED]` 进入 Step 4，`[SOL-COUNCIL:SAVED]` / `[SOL-COUNCIL:CANCELLED]` 直接结束。
+ *   4. Step 4：拿到最终意图/方案后，弹窗选择执行模式（1. 普通版 / 2. 激励版；Esc 取消干净退出）：
+ *      - 普通版：留在当前会话，隐藏消息注入 `task-report-generator` 技能指导，发送精简执行提示词立即开工。
+ *      - 激励版：先在当前会话隐藏消息注入 `commander-pua-booster` 技能指导，由 AI 二次包装为完整自包含开工 prompt（只生成、不执行）；
+ *        拿到结果后自动调用 `ctx.newSession({ parentSession, withSession })` 原地开启新会话，
+ *        在 `withSession(newCtx)` 内通过隐藏消息注入 `task-report-generator` + todo 纪律并发送包装版 prompt 立即开工。
  *
  * 补全排序：命令名补全的模糊分数在同前缀命令之间相同，同分回落到扩展文件顺序，
  * 所以本扩展在 session_start 时包装一层补全 provider，将优先命令（/dev-pre-check、/perf-deep-optimize）提到最前。
  *
- * confirmIntent() 是上述 2-5 步的通用实现，/dev-feat 等 dev 命令同样复用：
- * 它们把已确认的意图接进自己组装的提示词，而不是另造一套意图识别。
- * /dev-pre-check 走太阳议会模式（confirmCouncilIntent），不使用命令界面确认。
+ * confirmIntent() 默认保持原行为供 `/dev-feat`、`/dev-fix`、`/dev-refactor`、`/dev-test` 复用；
+ * `/dev-pre-check` 通过 `{ hiddenSkill: true }` 启用隐藏式技能注入，避免界面被整篇 SKILL.md 刷屏。
  */
 
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+	ReplacedSessionContext,
+} from "@earendil-works/pi-coding-agent";
 import type { AutocompleteProvider } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { uiInput, uiSelect } from "./ui-helpers";
 import { getLastAssistantTextAfter } from "./session-utils";
 
-// ── 提示词组装 ────────────────────────────────────────────────
+// ── 常量与技能读取 ────────────────────────────────────────────
+
+/** 隐藏式技能上下文消息类型：以 display: false 随下一轮用户消息一并送达模型，不在 UI 刷屏展示。 */
+export const PRE_CHECK_HIDDEN_SKILL_TYPE = "pre-check-skill-context";
 
 /** 读取包内技能全文；文件缺失时直接抛错，不静默降级。 */
 export function readBundledSkill(name: string): string {
@@ -46,7 +52,59 @@ export const COUNCIL_MARKER_SAVED = "[SOL-COUNCIL:SAVED]";
 export const COUNCIL_MARKER_CANCELLED = "[SOL-COUNCIL:CANCELLED]";
 const COUNCIL_MARKERS = [COUNCIL_MARKER_APPROVED, COUNCIL_MARKER_SAVED, COUNCIL_MARKER_CANCELLED];
 
-/** 组装意图校验提示词：原始 prompt + 技能指导（+ 历史修正说明）。 */
+/** Step 2b：是否进入太阳议会的选项文案。 */
+export const OPT_COUNCIL_YES = "举行太阳议会";
+export const OPT_COUNCIL_NO = "不举行太阳议会";
+
+/** Step 4：执行模式选项文案。 */
+export const OPT_MODE_NORMAL = "1. 普通版";
+export const OPT_MODE_BOOSTED = "2. 激励版";
+
+/** 跨工作流复用的 todo 工具提醒段，避免 AI 多轮遗忘更新、转向不改单或新任务不建单。 */
+export const TODO_DISCIPLINE_LINES = [
+	"- 若当前会话有可用的 todo 工具（优先 `dev_todo`，其次其他可用 `todo` 工具，同一任务只用一套），立即按本任务拆解并维护待办清单：",
+	"  1. 多轮对话期间持续更新状态（开工前标 `in_progress`，完成后立即标 `completed`），不要只在首个 prompt 维护；",
+	"  2. 若中途用户通过新 prompt 调整任务方向、范围或方案，必须立即 `delete`/`update` 过时旧项并 `create` 新方向任务，严禁继续沿用旧清单；",
+	"  3. 若上一任务已全部完成且本轮是新功能/新目标，必须先 `clear` 清空旧清单，再为当前任务重新 `create` 新清单。",
+];
+
+// ── 隐藏消息组装与投递 ────────────────────────────────────────
+
+function buildHiddenSkillMessage(title: string, body: string): string {
+	return [`[pre-check 隐藏技能指导] ${title}`, "", body].join("\n");
+}
+
+/** 向当前会话队列投递一条对用户界面不可见（display: false）的下一轮隐藏上下文消息。 */
+function queueHiddenContext(pi: ExtensionAPI, title: string, body: string): void {
+	pi.sendMessage(
+		{
+			customType: PRE_CHECK_HIDDEN_SKILL_TYPE,
+			content: buildHiddenSkillMessage(title, body),
+			display: false,
+		},
+		{ triggerTurn: false, deliverAs: "nextTurn" },
+	);
+}
+
+/** 组装新会话启动时通过隐藏消息注入的交付纪律（todo 纪律 + task-report-generator 技能全文）。 */
+export function buildNewSessionHiddenContext(reportSkill: string): string {
+	return [
+		"## 执行纪律（Todo 清单）",
+		...TODO_DISCIPLINE_LINES,
+		"",
+		"## task-report-generator 技能指导（最终交付报告格式）",
+		reportSkill,
+		"",
+		"完成并验证后，严格按上面的 task-report-generator 技能输出最终交付报告。",
+	].join("\n");
+}
+
+// ── 提示词组装 ────────────────────────────────────────────────
+
+/**
+ * 组装完整意图校验提示词（内联 prompt-check 技能全文）。
+ * 保持供 `/dev-feat`、`/dev-fix`、`/dev-refactor`、`/dev-test` 复用的原有行为不变。
+ */
 export function buildPreCheckPrompt(originalPrompt: string, corrections: string[]): string {
 	const lines: string[] = [
 		"[pre-check] 任务意图校验：只复述，不执行",
@@ -71,41 +129,68 @@ export function buildPreCheckPrompt(originalPrompt: string, corrections: string[
 	return lines.join("\n");
 }
 
-/** 组装太阳议会模式的意图校验提示词：原始 prompt + prompt-check + sol-decision-council。 */
-export function buildCouncilPreCheckPrompt(originalPrompt: string): string {
-	return [
-		"[pre-check] 任务意图校验（太阳议会）：先提案签署，不执行",
+/**
+ * 组装 `/dev-pre-check` Step 1 的用户可见精简提示词。
+ * `prompt-check` 技能全文由隐藏消息注入，不在用户可见消息中刷屏展示。
+ */
+export function buildCompactPreCheckPrompt(originalPrompt: string, corrections: string[]): string {
+	const lines: string[] = [
+		"[pre-check] 任务意图校验：只复述，不执行",
 		"",
 		"## 用户原始 prompt（原文）",
 		originalPrompt,
 		"",
-		"## prompt-check 技能指导",
-		readBundledSkill("prompt-check"),
+		"请严格遵循随本轮隐藏消息注入的 `prompt-check` 技能指导，执行确认前只读探索与意图复述：",
+		"- 不修改/创建/删除文件，不运行有副作用的命令，不输出代码或补丁；",
+		"- 对不确定的关键问题，默认优先使用本项目自带的 `dev_ask` 工具向用户澄清（不可用时允许使用外部 ask 类工具，如有）；",
+		"- 技能第 6 步「用户确认」由命令界面负责，复述报告完成后立即停止，不要自行请求确认或执行任务。",
+	];
+
+	if (corrections.length > 0) {
+		lines.push(
+			"",
+			"## 用户对上一次复述的修正（必须吸收）",
+			...corrections.map((c, i) => `${i + 1}. ${c}`),
+		);
+	}
+
+	return lines.join("\n");
+}
+
+/**
+ * 组装 `/dev-pre-check` Step 3（太阳议会）的用户可见精简提示词。
+ * `sol-decision-council` 技能全文由隐藏消息注入，不在用户可见消息中刷屏展示。
+ */
+export function buildCouncilPreCheckPrompt(originalPrompt: string, confirmedIntent?: string): string {
+	const lines: string[] = [
+		"[pre-check] 太阳议会深度研讨：多轮提案与终版蓝图签署，不执行",
 		"",
-		"## sol-decision-council 技能指导（太阳议会，无条件强制执行）",
-		readBundledSkill("sol-decision-council"),
+		"## 用户原始 prompt（原文）",
+		originalPrompt,
+	];
+
+	if (confirmedIntent) {
+		lines.push("", "## 已确认的初版意图（权威基线）", confirmedIntent);
+	}
+
+	lines.push(
 		"",
-		"## 本轮执行约束（与上述技能冲突时以本节为准）",
-		"- 本工作流无条件启用太阳议会：不论用户原始 prompt 是否包含触发词，都必须完成只读探索、多轮提案问答与终版蓝图签署。",
-		"- 先按 prompt-check 输出固定格式的复述（已核实的现状、重新复述用户 prompt、目标与验收、不确定之处、一句话概括），再按 sol-decision-council 发起多轮提案问答。",
-		"- 「只分析不执行」在本工作流中指：签署确认前禁止修改/创建/删除文件，禁止运行有副作用的命令，禁止输出代码或补丁；但允许输出太阳议会要求的提案、选项与终版蓝图。",
-		"- 所有向用户提问与终版蓝图签署默认优先使用本项目自带的 dev_ask 工具（仅当 dev_ask 不可用时允许使用外部 ask 类工具，如有）；终版蓝图签署固定提供「确认开工」「微调决策」「仅保存方案」三个选项（自由输入使用工具原生入口）。",
+		"## 本轮执行约束（与隐藏注入的 `sol-decision-council` 技能冲突时以本节为准）",
+		"- 请严格遵循随本轮隐藏消息注入的 `sol-decision-council` 技能指导，基于上述原始 prompt 与已确认的初版意图开展多轮提案问答与终版蓝图签署。",
+		"- 「只分析不执行」在本阶段指：签署确认前禁止修改/创建/删除文件，禁止运行有副作用的命令，禁止输出代码或补丁；允许输出太阳议会要求的提案、选项与终版蓝图。",
+		"- 所有向用户提问与终版蓝图签署默认优先使用本项目自带的 `dev_ask` 工具（仅当 `dev_ask` 不可用时允许使用外部 ask 类工具，如有）；终版蓝图签署固定提供「确认开工」「微调决策」「仅保存方案」三个选项（自由输入使用工具原生入口）。",
 		`- 用户选择「确认开工」后，不要执行任务，只在最后单独输出一行 ${COUNCIL_MARKER_APPROVED} 并立即停止。`,
 		`- 用户选择「仅保存方案」并按技能询问、保存路径完成后，只在最后单独输出一行 ${COUNCIL_MARKER_SAVED} 并立即停止。`,
 		`- 用户取消或选择结束任务时，只在最后单独输出一行 ${COUNCIL_MARKER_CANCELLED} 并立即停止。`,
-		"- 技能第 6 步「用户确认」由终版蓝图签署代替，命令界面不再另行确认。",
-	].join("\n");
+	);
+
+	return lines.join("\n");
 }
 
-/** 跨工作流复用的 todo 工具提醒段，避免 AI 多轮遗忘更新、转向不改单或新任务不建单。 */
-export const TODO_DISCIPLINE_LINES = [
-	"- 若当前会话有可用的 todo 工具（优先 `dev_todo`，其次其他可用 `todo` 工具，同一任务只用一套），立即按本任务拆解并维护待办清单：",
-	"  1. 多轮对话期间持续更新状态（开工前标 `in_progress`，完成后立即标 `completed`），不要只在首个 prompt 维护；",
-	"  2. 若中途用户通过新 prompt 调整任务方向、范围或方案，必须立即 `delete`/`update` 过时旧项并 `create` 新方向任务，严禁继续沿用旧清单；",
-	"  3. 若上一任务已全部完成且本轮是新功能/新目标，必须先 `clear` 清空旧清单，再为当前任务重新 `create` 新清单。",
-];
-
-/** 组装确认后的执行提示词：原始 prompt + 已确认的意图复述 + 交付报告技能。 */
+/**
+ * 组装普通版执行提示词（用户可见精简版）。
+ * `task-report-generator` 技能全文由隐藏消息注入，不在用户可见消息中刷屏展示。
+ */
 export function buildExecutionPrompt(originalPrompt: string, intent: string): string {
 	return [
 		"[execute] 意图已确认，开始执行",
@@ -113,45 +198,39 @@ export function buildExecutionPrompt(originalPrompt: string, intent: string): st
 		"## 用户原始 prompt（原文，权威需求）",
 		originalPrompt,
 		"",
-		"## 已由用户确认的任务意图",
+		"## 已由用户确认的任务意图 / 方案",
 		intent,
-		"",
-		"## task-report-generator 技能指导（最终交付报告格式）",
-		readBundledSkill("task-report-generator"),
 		"",
 		"## 要求",
 		"- 现在开始执行用户原始 prompt 描述的工作。",
-		"- 以上已确认意图是本任务的权威前提；与你的理解冲突时，以该意图为准。",
+		"- 以上已确认意图 / 方案是本任务的权威前提；与你的理解冲突时，以该内容为准。",
 		...TODO_DISCIPLINE_LINES,
 		"- 执行前若仍需澄清，先向我提问，不要臆测。",
-		"- 完成并验证后，严格按上面的 task-report-generator 技能输出最终报告。",
+		"- 完成并验证后，严格按随本轮隐藏消息注入的 `task-report-generator` 技能指导输出最终交付报告。",
 	].join("\n");
 }
 
-/** 组装激励版执行提示词：原始 prompt + 已确认意图 + commander-pua-booster 技能 + 交付报告技能。 */
-export function buildBoosterExecutionPrompt(originalPrompt: string, intent: string): string {
+/**
+ * 组装激励版二次包装提示词（在当前会话执行，只生成不执行）。
+ * `commander-pua-booster` 技能全文由隐藏消息注入，要求 AI 产出完整、自包含、可直接发送给新会话开工的激励版 prompt。
+ */
+export function buildBoostedPackagingPrompt(originalPrompt: string, intent: string): string {
 	return [
-		"[execute:booster] 意图已确认，新会话激励版开工",
+		"[pre-check] 激励版开工 Prompt 二次包装：只生成，不执行",
 		"",
-		"## commander-pua-booster 技能指导（开工前自我激励与高标准执行约束）",
-		readBundledSkill("commander-pua-booster"),
-		"",
-		"## 用户原始 prompt（原文，权威需求）",
+		"## 用户原始 prompt（原文）",
 		originalPrompt,
 		"",
-		"## 已由用户确认的任务意图",
+		"## 已由用户确认的最终意图 / 方案",
 		intent,
 		"",
-		"## task-report-generator 技能指导（最终交付报告格式）",
-		readBundledSkill("task-report-generator"),
-		"",
-		"## 要求",
-		"- 你现在处于全新空会话中，请直接依据上述用户原始 prompt 与已确认任务意图立即开始执行。",
-		"- 开工前先按上面的 commander-pua-booster 技能规范进行内部自我激励与质量标尺对齐，拉满执行严谨度与边界验证标准，同时严格遵守防造假底线与事实零污染红线（严禁将激励/舞台话术写入代码注释、README、Commit 或面向用户的最终交付报告）。",
-		"- 以上已确认意图是本任务的权威前提；与你的理解冲突时，以该意图为准。",
-		...TODO_DISCIPLINE_LINES,
-		"- 执行前若仍需澄清，先向我提问，不要臆测。",
-		"- 完成并验证后，恢复客观冷静的工程师口吻，严格按上面的 task-report-generator 技能输出最终报告。",
+		"## 本轮包装要求（严格遵守）",
+		"- 本轮**只生成最终开工 prompt，严禁修改任何文件、严禁运行有副作用的命令、严禁直接动手执行任务**。",
+		"- 结合随本轮隐藏消息注入的 `commander-pua-booster` 技能规范、上述原始 prompt、已确认的最终意图/方案，以及本会话已经探查核实的项目上下文，将其二次包装为一份**完整、自包含、可直接发送到全新空会话立即开工的激励版 prompt**。",
+		"- 包装产物必须同时包含：",
+		"  1. 按 `commander-pua-booster` 规范构建的高规格激励开篇（选配舞台、高强度激励战令、超级目标标尺与防造假反噬锁）；",
+		"  2. 提炼完整且不丢失关键技术细节的任务目标、已核实的现状锚点（文件/符号/约束）、边界红线与可复现验收标准，确保全新空会话无需回顾本会话也能准确开工。",
+		"- 严禁把 `commander-pua-booster/SKILL.md` 原始技能文档粘贴进输出；不要输出额外寒暄或解释，直接输出可直接发送开工的完整 prompt 正文。",
 	].join("\n");
 }
 
@@ -169,6 +248,11 @@ const OPT_CANCEL = "取消";
 
 /** 确认结果：已确认的意图，或需要重新复述的修正说明。 */
 type Decision = { intent: string } | { correction: string };
+
+export interface ConfirmIntentOptions {
+	/** 为 true 时通过隐藏消息（display: false）注入 prompt-check 技能全文，用户可见消息保持精简。默认 false 以兼容既有 dev 命令。 */
+	hiddenSkill?: boolean;
+}
 
 function withSupplement(intent: string, supplement: string): string {
 	return [intent, "", "### 用户补充（已确认，直接采纳，不需重新复述）", supplement].join("\n");
@@ -233,13 +317,24 @@ export async function confirmIntent(
 	task: string,
 	ctx: ExtensionCommandContext,
 	pi: ExtensionAPI,
+	options?: ConfirmIntentOptions,
 ): Promise<string | undefined> {
 	const corrections: string[] = [];
+	const hiddenSkill = options?.hiddenSkill === true;
 
 	for (;;) {
+		// 先同步读取技能文件，缺失时立即抛错，不发出半截提示词或状态通知。
+		const promptCheckSkill = hiddenSkill ? readBundledSkill("prompt-check") : undefined;
+		const visiblePrompt = hiddenSkill
+			? buildCompactPreCheckPrompt(task, corrections)
+			: buildPreCheckPrompt(task, corrections);
+
 		ctx.ui.notify("正在让代理复述任务意图（只分析，不执行）...", "info");
 		const sentAt = Date.now();
-		pi.sendUserMessage(buildPreCheckPrompt(task, corrections), { deliverAs: "followUp" });
+		if (hiddenSkill && promptCheckSkill !== undefined) {
+			queueHiddenContext(pi, "prompt-check 技能指导", promptCheckSkill);
+		}
+		pi.sendUserMessage(visiblePrompt, { deliverAs: "followUp" });
 
 		// 完成标志：代理空闲且本轮产生了新的 assistant 文本。
 		// 不依赖 waitForIdle —— 它可能在 followUp 触发的新 turn 开始前就返回。
@@ -278,13 +373,16 @@ function stripCouncilMarkers(text: string): string {
  */
 async function confirmCouncilIntent(
 	task: string,
+	confirmedIntent: string,
 	ctx: ExtensionCommandContext,
 	pi: ExtensionAPI,
 ): Promise<CouncilOutcome | undefined> {
 	for (;;) {
-		ctx.ui.notify("正在让代理按太阳议会流程探索并提案（只分析，不执行）...", "info");
+		const councilSkill = readBundledSkill("sol-decision-council");
+		ctx.ui.notify("正在进入太阳议会深度研讨（多轮提案与终版蓝图签署，不执行）...", "info");
 		const sentAt = Date.now();
-		pi.sendUserMessage(buildCouncilPreCheckPrompt(task), { deliverAs: "followUp" });
+		queueHiddenContext(pi, "sol-decision-council 技能指导", councilSkill);
+		pi.sendUserMessage(buildCouncilPreCheckPrompt(task, confirmedIntent), { deliverAs: "followUp" });
 
 		const text = await waitForRestatement(ctx, sentAt);
 		if (!text) {
@@ -305,29 +403,34 @@ async function confirmCouncilIntent(
 	}
 }
 
-// ── 流程 ─────────────────────────────────────────────────────
+/**
+ * 激励版二次包装阶段：在当前会话由 AI 结合隐藏注入的 `commander-pua-booster` 技能，
+ * 将已确认意图/方案二次包装为完整、自包含、可直接发送给新会话开工的 prompt。
+ * 未取到生成结果时提供「重试 / 取消」。
+ */
+async function generateBoostedPrompt(
+	originalPrompt: string,
+	finalIntent: string,
+	ctx: ExtensionCommandContext,
+	pi: ExtensionAPI,
+): Promise<string | undefined> {
+	for (;;) {
+		const boosterSkill = readBundledSkill("commander-pua-booster");
+		ctx.ui.notify("正在由 AI 按激励版规范二次包装完整开工 prompt（只生成，不执行）...", "info");
+		const sentAt = Date.now();
+		queueHiddenContext(pi, "commander-pua-booster 技能指导", boosterSkill);
+		pi.sendUserMessage(buildBoostedPackagingPrompt(originalPrompt, finalIntent), { deliverAs: "followUp" });
 
-export type PreCheckExecutionMode = "standard" | "booster";
+		const packaged = await waitForRestatement(ctx, sentAt);
+		if (packaged) return packaged;
 
-export const OPT_MODE_STANDARD = "1. 普通版";
-export const OPT_MODE_BOOSTER = "2. 激励版";
-
-async function selectExecutionMode(ctx: ExtensionCommandContext): Promise<PreCheckExecutionMode | undefined> {
-	const choice = await uiSelect(ctx, "选择 /dev-pre-check 确认开工后的执行模式", [
-		{
-			label: OPT_MODE_STANDARD,
-			description: "确认后在当前会话直接发送组装后的执行提示词",
-		},
-		{
-			label: OPT_MODE_BOOSTER,
-			description: "确认后结合 commander-pua-booster 技能，原地开启新会话立即开工",
-		},
-	]);
-
-	if (choice === OPT_MODE_STANDARD) return "standard";
-	if (choice === OPT_MODE_BOOSTER) return "booster";
-	return undefined;
+		const retry = await uiSelect(ctx, "未获取到激励版包装后的开工 prompt", ["重试", "取消"]);
+		if (retry === "重试") continue;
+		return undefined;
+	}
 }
+
+// ── 流程 ─────────────────────────────────────────────────────
 
 async function runPreCheck(
 	pi: ExtensionAPI,
@@ -352,49 +455,110 @@ async function runPreCheck(
 		if (!originalPrompt) return;
 	}
 
-	const mode = await selectExecutionMode(ctx);
-	if (!mode) {
+	// Step 1 & Step 2a：只读探索与初版意图识别（prompt-check 通过隐藏消息注入）+ 意图确认
+	const confirmedIntent = await confirmIntent(originalPrompt, ctx, pi, { hiddenSkill: true });
+	if (!confirmedIntent) {
 		ctx.ui.notify("已取消，未执行任何改动", "info");
 		return;
 	}
 
-	const outcome = await confirmCouncilIntent(originalPrompt, ctx, pi);
-	if (!outcome || outcome.status === "cancelled") {
+	// Step 2b：选择是否进入太阳议会
+	const councilChoice = await uiSelect(ctx, "是否进入太阳议会深度研讨方案？", [
+		{
+			label: OPT_COUNCIL_YES,
+			description: "和 AI 深度研讨方案（多轮实测对比、逐项由你拍板，并签署终版蓝图后再决定开工或仅保存）",
+		},
+		{
+			label: OPT_COUNCIL_NO,
+			description: "跳过深度研讨，直接基于当前已确认的意图进入执行模式选择",
+		},
+	]);
+	if (!councilChoice) {
 		ctx.ui.notify("已取消，未执行任何改动", "info");
 		return;
 	}
-	if (outcome.status === "saved") {
-		ctx.ui.notify("方案已保存，未执行任何改动", "info");
+
+	// Step 3：若选择举行太阳议会，执行多轮提案问答与终版蓝图签署
+	let finalIntent = confirmedIntent;
+	let fromCouncil = false;
+	if (councilChoice === OPT_COUNCIL_YES) {
+		const outcome = await confirmCouncilIntent(originalPrompt, confirmedIntent, ctx, pi);
+		if (!outcome || outcome.status === "cancelled") {
+			ctx.ui.notify("已取消，未执行任何改动", "info");
+			return;
+		}
+		if (outcome.status === "saved") {
+			ctx.ui.notify("方案已保存，未执行任何改动", "info");
+			return;
+		}
+		finalIntent = outcome.intent;
+		fromCouncil = true;
+	}
+
+	// Step 4：选择执行模式（普通版 / 激励版）
+	const modeChoice = await uiSelect(ctx, "选择执行模式", [
+		{
+			label: OPT_MODE_NORMAL,
+			description: "留在当前会话，直接发送已确认意图/方案与执行纪律立即开工",
+		},
+		{
+			label: OPT_MODE_BOOSTED,
+			description: "先由当前会话 AI 按 commander-pua-booster 二次包装为完整开工 prompt，再自动原地开启新会话立即开工",
+		},
+	]);
+	if (!modeChoice) {
+		ctx.ui.notify("已取消，未执行任何改动", "info");
 		return;
 	}
 
-	if (mode === "standard") {
-		pi.sendUserMessage(buildExecutionPrompt(originalPrompt, outcome.intent), { deliverAs: "followUp" });
-		ctx.ui.notify("终版蓝图已确认，开始执行", "info");
+	if (modeChoice === OPT_MODE_NORMAL) {
+		const reportSkill = readBundledSkill("task-report-generator");
+		queueHiddenContext(pi, "task-report-generator 技能指导（最终交付报告格式）", reportSkill);
+		pi.sendUserMessage(buildExecutionPrompt(originalPrompt, finalIntent), { deliverAs: "followUp" });
+		ctx.ui.notify(fromCouncil ? "终版蓝图已确认，开始执行" : "意图已确认，开始执行", "info");
 		return;
 	}
 
-	// 激励版先组装提示词（确保内置技能文件存在），再原地切换全新会话
-	const boosterPrompt = buildBoosterExecutionPrompt(originalPrompt, outcome.intent);
+	// 激励版：先校验新会话能力与所需技能，避免白跑包装再报错
 	if (typeof ctx.newSession !== "function") {
-		ctx.ui.notify("当前运行时不支持原地开启新会话（缺少 ctx.newSession），已停止执行", "error");
+		ctx.ui.notify("当前运行环境不支持原地开启新会话（ctx.newSession 不可用），无法执行激励版", "error");
+		return;
+	}
+	readBundledSkill("commander-pua-booster");
+	readBundledSkill("task-report-generator");
+
+	const packagedPrompt = await generateBoostedPrompt(originalPrompt, finalIntent, ctx, pi);
+	if (!packagedPrompt) {
+		ctx.ui.notify("已取消，未执行任何改动", "info");
 		return;
 	}
 
+	// 切入新会话前重新读取最新的交付报告技能，确保热更新有效且缺失时在 teardown 前显式报错
+	const latestReportSkill = readBundledSkill("task-report-generator");
+	const hiddenNewSessionContext = buildNewSessionHiddenContext(latestReportSkill);
 	const parentSession = ctx.sessionManager.getSessionFile?.();
-	// ctx.newSession() 会 teardownCurrent 并使旧 ExtensionRuntime 失效；
-	// 必须在 withSession(newCtx) 内通过新会话上下文发送消息，严禁再调用旧 pi.sendUserMessage。
+
 	const result = await ctx.newSession({
 		parentSession,
-		withSession: async (newCtx) => {
-			await newCtx.sendUserMessage(boosterPrompt);
-			newCtx.ui.notify("终版蓝图已确认，已开启激励版新会话并开始执行", "info");
+		withSession: async (newCtx: ReplacedSessionContext) => {
+			await newCtx.sendMessage(
+				{
+					customType: PRE_CHECK_HIDDEN_SKILL_TYPE,
+					content: hiddenNewSessionContext,
+					display: false,
+				},
+				{ triggerTurn: false, deliverAs: "nextTurn" },
+			);
+			await newCtx.sendUserMessage(packagedPrompt);
+			newCtx.ui?.notify?.("已在新会话载入激励版开工 prompt，开始执行", "info");
 		},
 	});
 
-	if (result.cancelled) {
-		ctx.ui.notify("新会话创建被取消，未发送激励版执行提示词", "warning");
+	if (result?.cancelled) {
+		ctx.ui.notify("新会话创建被取消，未执行开工", "warning");
+		return;
 	}
+	// 新会话已接管且旧 ExtensionRuntime 已 teardown，此处严禁再调用旧 pi.sendUserMessage / pi.sendMessage。
 }
 
 // ── 补全优先排序 ─────────────────────────────────────────────
@@ -446,7 +610,7 @@ function withPriorityCommands(current: AutocompleteProvider): AutocompleteProvid
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("dev-pre-check", {
-		description: "(pre-check) 先让 AI 复述任务意图并确认，确认正确后再开始真正的工作",
+		description: "(pre-check) 先复述确认任务意图，可选举行太阳议会并选择普通版或激励版（自动包装切新会话）开工",
 		handler: async (args, ctx) => {
 			await runPreCheck(pi, ctx, args);
 		},
