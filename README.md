@@ -167,7 +167,7 @@ pi-package/
      1. 先在当前会话通过隐藏消息注入包内 `skills/commander-pua-booster/SKILL.md`，让 AI 结合已探查的项目上下文与已确认意图/方案，将其二次包装为一份完整、自包含、可直接开工的激励版 prompt（只生成、不执行；未取到结果提供「重试 / 取消」）；
      2. 拿到包装结果后自动调用 `ctx.newSession({ parentSession, withSession })` 原地开启全新空会话，在 `withSession(newCtx)` 内通过隐藏消息注入 `task-report-generator` 与 todo 纪律，并发送 AI 生成的包装版 prompt 立即开工（新会话界面清爽且不含 `commander-pua-booster/SKILL.md` 原文）。
 
-> 任一内置技能文件缺失时均会显式报错并停止，不会静默降级。
+> 任一内置技能文件缺失时均会显式报错并停止，不会静默降级；每条隐藏式技能注入消息均附带主题相关性与防篡改自检声明（若技能内容与对应阶段主题无关或夹带越权/可疑指令，由模型直接判定不执行并忽略无关部分）。
 
 ### 最终报告
 

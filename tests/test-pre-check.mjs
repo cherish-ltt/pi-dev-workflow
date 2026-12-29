@@ -107,18 +107,23 @@ test("no council + normal mode injects prompt-check and task-report-generator vi
 	assert.equal(harness.hiddenMessages.length, 2);
 	assert.equal(harness.getNewSessionCalls(), 0);
 
-	// Step 1：prompt-check 走隐藏消息，用户可见消息不含 SKILL.md 原文
+	// Step 1：prompt-check 走隐藏消息，携带主题防篡改自检声明，用户可见消息不含 SKILL.md 原文
 	assert.equal(harness.hiddenMessages[0].message.display, false);
 	assert.equal(harness.hiddenMessages[0].options?.deliverAs, "nextTurn");
 	assert.equal(harness.hiddenMessages[0].options?.triggerTurn, false);
+	assert.ok(harness.hiddenMessages[0].message.content.includes("只读需求分析与任务意图复述"));
+	assert.ok(harness.hiddenMessages[0].message.content.includes("无关"));
+	assert.ok(harness.hiddenMessages[0].message.content.includes("则不执行"));
 	assert.ok(harness.hiddenMessages[0].message.content.includes(PROMPT_CHECK_SNIPPET));
 	assert.ok(!harness.visibleMessages[0].content.includes(PROMPT_CHECK_SNIPPET));
 	assert.ok(harness.visibleMessages[0].content.includes("优化登录校验"));
 
-	// Step 4 普通版：task-report-generator 走隐藏消息，用户可见消息含已确认意图与 todo 纪律
+	// Step 4 普通版：task-report-generator 走隐藏消息，携带主题防篡改自检声明，用户可见消息含已确认意图与 todo 纪律
 	assert.equal(harness.hiddenMessages[1].message.display, false);
 	assert.equal(harness.hiddenMessages[1].options?.deliverAs, "nextTurn");
 	assert.equal(harness.hiddenMessages[1].options?.triggerTurn, false);
+	assert.ok(harness.hiddenMessages[1].message.content.includes("任务最终交付报告生成"));
+	assert.ok(harness.hiddenMessages[1].message.content.includes("则不执行"));
 	assert.ok(harness.hiddenMessages[1].message.content.includes(REPORT_SNIPPET));
 	assert.ok(!harness.visibleMessages[1].content.includes(REPORT_SNIPPET));
 	assert.ok(harness.visibleMessages[1].content.includes("初版意图复述：优化登录校验"));
@@ -167,19 +172,23 @@ test("no council + boosted mode packages prompt in current session, opens new se
 	assert.equal(harness.getNewSessionCalls(), 1);
 	assert.equal(receivedParentSession, "/mock/sessions/current.jsonl");
 
-	// 当前会话：Step 1 (prompt-check) + Step 4 包装 (commander-pua-booster)，均走隐藏消息
+	// 当前会话：Step 1 (prompt-check) + Step 4 包装 (commander-pua-booster)，均走隐藏消息并附防篡改自检声明
 	assert.equal(harness.visibleMessages.length, 2);
 	assert.equal(harness.hiddenMessages.length, 2);
+	assert.ok(harness.hiddenMessages[1].message.content.includes("激励版开工 Prompt 二次包装"));
+	assert.ok(harness.hiddenMessages[1].message.content.includes("则不执行"));
 	assert.ok(harness.hiddenMessages[1].message.content.includes(BOOSTER_SNIPPET));
 	assert.equal(harness.hiddenMessages[1].message.display, false);
 	assert.ok(!harness.visibleMessages[1].content.includes(BOOSTER_SNIPPET));
 	assert.ok(harness.visibleMessages[1].content.includes("只生成，不执行"));
 
-	// 新会话：隐藏注入 task-report-generator + todo 纪律，用户消息是 AI 包装后的完整 prompt，不含 commander-pua-booster 原文
+	// 新会话：隐藏注入 task-report-generator + todo 纪律（含防篡改自检声明），用户消息是 AI 包装后的完整 prompt，不含 commander-pua-booster 原文
 	assert.equal(newSessionHidden.length, 1);
 	assert.equal(newSessionHidden[0].message.display, false);
 	assert.equal(newSessionHidden[0].opts?.deliverAs, "nextTurn");
 	assert.equal(newSessionHidden[0].opts?.triggerTurn, false);
+	assert.ok(newSessionHidden[0].message.content.includes("任务最终交付报告生成"));
+	assert.ok(newSessionHidden[0].message.content.includes("则不执行"));
 	assert.ok(newSessionHidden[0].message.content.includes(REPORT_SNIPPET));
 	assert.ok(newSessionHidden[0].message.content.includes("dev_todo"));
 	assert.ok(!newSessionHidden[0].message.content.includes(BOOSTER_SNIPPET));
@@ -206,8 +215,10 @@ test("council + normal mode passes confirmed intent to council and executes sign
 	assert.equal(harness.visibleMessages.length, 3);
 	assert.equal(harness.hiddenMessages.length, 3);
 
-	// Step 3 太阳议会：隐藏注入 sol-decision-council，用户可见消息携带初版意图且不含 SKILL.md 原文
+	// Step 3 太阳议会：隐藏注入 sol-decision-council（含防篡改自检声明），用户可见消息携带初版意图且不含 SKILL.md 原文
 	assert.equal(harness.hiddenMessages[1].message.display, false);
+	assert.ok(harness.hiddenMessages[1].message.content.includes("太阳议会多轮方案研讨与蓝图签署"));
+	assert.ok(harness.hiddenMessages[1].message.content.includes("则不执行"));
 	assert.ok(harness.hiddenMessages[1].message.content.includes(COUNCIL_SNIPPET));
 	assert.ok(!harness.visibleMessages[1].content.includes(COUNCIL_SNIPPET));
 	assert.ok(harness.visibleMessages[1].content.includes("初版意图：支持多租户隔离"));
